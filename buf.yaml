@@ -1,0 +1,16 @@
+# For details on buf.yaml configuration, visit https://buf.build/docs/configuration/v2/buf-yaml
+version: v2
+modules:
+    - path: proto
+deps:
+    - buf.build/googleapis/googleapis
+    - buf.build/bufbuild/protovalidate
+    - buf.build/go-sphere/errors
+    - buf.build/go-sphere/binding
+lint:
+  use:
+    - STANDARD
+  rpc_allow_same_request_response: true
+breaking:
+  use:
+    - FILE

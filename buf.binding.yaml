@@ -1,0 +1,12 @@
+version: v2
+managed:
+  enabled: true
+  override:
+    - file_option: go_package_prefix
+      value: github.com/tbxark/apds/api
+plugins:
+  - local: protoc-gen-sphere-binding
+    out: api
+    opt:
+      - paths=source_relative
+      - out=api

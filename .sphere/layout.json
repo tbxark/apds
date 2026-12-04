@@ -1,0 +1,64 @@
+{
+  "schema_version": 1,
+  "name": "simple",
+  "upstream": {
+    "repository": "https://github.com/go-sphere/sphere-simple-layout.git",
+    "ref": "master",
+    "module": "github.com/go-sphere/sphere-simple-layout"
+  },
+  "capabilities": [
+    "protobuf",
+    "stdx-http",
+    "wire"
+  ],
+  "ownership": {
+    "layout_owned": [
+      ".github/workflows/**",
+      ".dockerignore",
+      ".gitignore",
+      ".sphere/layout.json",
+      "AGENTS.md",
+      "CONTRIBUTING.md",
+      "LICENSE",
+      "buf.gen.yaml",
+      "buf.binding.yaml",
+      "buf.yaml",
+      "cmd/app/Dockerfile",
+      "cmd/tools/**",
+      "codegen.versions",
+      "docs/LAYOUT_CONTRACT.md",
+      "internal/pkg/app/**",
+      "internal/pkg/httpsrv/**",
+      "scripts/**"
+    ],
+    "mixed": [
+      "Makefile",
+      "go.mod",
+      "cmd/app/builder.go",
+      "cmd/app/main.go",
+      "cmd/app/wire.go",
+      "docker-compose.yaml",
+      "internal/config/**",
+      "internal/wire.go",
+      "internal/server/wire.go",
+      "internal/service/wire.go",
+      "internal/server/*/config.go",
+      "internal/server/*/web.go",
+      "internal/server/*/web_test.go",
+      "internal/service/api/**",
+      "proto/api/**"
+    ],
+    "generated": [
+      "api/**",
+      "build/**",
+      "var/**",
+      "config.json",
+      "config_gen.json",
+      "buf.lock",
+      "go.sum",
+      "codegen.sha256",
+      "cmd/app/wire_gen.go"
+    ],
+    "default": "project_owned"
+  }
+}
