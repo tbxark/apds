@@ -44,24 +44,35 @@ GOLANGCI_LINT   ?= golangci-lint
 INTERNAL_TOOLS  ?= $(GO) run -tags spheretools
 
 .PHONY: \
-	build build/all clean \
+	build build/all web/build web/lint clean \
 	codegen-check codegen-baseline codegen-verify \
-	gen/wire gen/conf gen/deps gen/proto gen/all \
+	gen/wire gen/conf gen/deps gen/db gen/proto gen/all \
 	build/docker build/multi-docker \
 	run run/race deps-update tidy test lint fmt check \
-	install init help
+	install install/codegen init help
 
 # ---------- Build Tools ----------
-build: ## Build binary for current architecture
-	$(GO_BUILD) -o ./build/$(CURRENT_OS)_$(CURRENT_ARCH)/ ./...
+build: web/build ## Build binaries for the current architecture with the web console embedded
+	$(GO_BUILD) -tags webembed -o ./build/$(CURRENT_OS)_$(CURRENT_ARCH)/ ./cmd/app ./cmd/apds
 
-build/%: 
+build/%: web/build
 	$(eval PLATFORM = $(subst /, ,$*))
 	$(eval GOOS = $(word 1, $(PLATFORM)))
 	$(eval GOARCH = $(word 2, $(PLATFORM)))
-	GOOS=$(GOOS) GOARCH=$(GOARCH) $(GO_BUILD) -o ./build/$(subst /,_,$*)/ ./...
+	GOOS=$(GOOS) GOARCH=$(GOARCH) $(GO_BUILD) -tags webembed -o ./build/$(subst /,_,$*)/ ./cmd/app ./cmd/apds
 
 build/all: $(addprefix build/,$(BUILD_PLATFORMS)) ## Build for all supported platforms
+
+web/build: ## Build production web assets
+ifeq ($(WEB_DIST_PREBUILT),1)
+	test -f web/dist/index.html
+else
+	npm --prefix web ci --include=dev
+	npm --prefix web run build
+endif
+
+web/lint: ## Lint the console with its installed dependencies
+	npm --prefix web run lint
 
 # ---------- Generate Tools ----------
 clean: ## Clean gen code and build files
@@ -73,7 +84,7 @@ gen/wire: ## Generate wire code
 
 gen/conf: ## Generate example config; write config.json only if missing
 	$(INTERNAL_TOOLS) ./cmd/tools/config gen --output config_gen.json
-	@if [ ! -f config.json ]; then cp config_gen.json config.json; fi
+	@if [ ! -f config.json ]; then umask 077; cp config_gen.json config.json; chmod 600 config.json; fi
 
 # Refresh the buf dependencies in buf.lock. Run it deliberately and commit the
 # result: generation, `init` included, uses the committed lock as is.
@@ -81,11 +92,24 @@ gen/deps: ## Refresh buf dependencies
 	$(BUF_CLI) dep update
 	$(BUF_CLI) dep prune
 
+gen/db: ## Generate ent code
+	$(GO) generate ./internal/pkg/database/...
+
 gen/proto: ## Generate proto files and run protoc plugins
-	$(BUF_CLI) generate
+	$(BUF_CLI) generate --clean
 	$(BUF_CLI) generate --template buf.binding.yaml
 
-gen/all: clean gen/proto gen/wire fmt ## Generate all code
+.PHONY: gen/docs gen/dts
+
+gen/docs: gen/proto ## Generate distribution Swagger JSON
+	$(SWAG_CLI) init -d ./docs,./api/distribution/v1,./internal/server/mount -g distribution.swagger.go --tags distribution.v1 --instanceName Distribution --output ./swagger/distribution --outputTypes json --parseDependency
+
+gen/dts: gen/docs ## Generate the web TypeScript API client
+	cd web && npm run gen:api
+
+gen/all: gen/db gen/proto ## Generate all Go code
+	$(MAKE) gen/wire
+	$(MAKE) fmt
 	$(MAKE) tidy
 
 # Generated api/** is gitignored; codegen.sha256 is its tracked digest baseline.
@@ -153,14 +177,16 @@ check: ## Run dependency, lint, and test checks
 	$(MAKE) test
 
 # ---------- Install Tools ----------
-install: ## Install pinned development tools (versions in codegen.versions)
-	$(GO_INSTALL) github.com/wireinject/wire/cmd/wire@$(WIRE_VERSION)
+install: install/codegen ## Install pinned development tools (versions in codegen.versions)
 	$(GO_INSTALL) github.com/swaggo/swag/cmd/swag@$(SWAG_VERSION)
-	$(GO_INSTALL) github.com/bufbuild/buf/cmd/buf@$(BUF_VERSION)
 	$(GO_INSTALL) github.com/golangci/golangci-lint/v2/cmd/golangci-lint@$(GOLANGCI_LINT_VERSION)
-	$(GO_INSTALL) google.golang.org/protobuf/cmd/protoc-gen-go@$(PROTOC_GEN_GO_VERSION)
 	$(GO_INSTALL) github.com/go-sphere/sphere-cli@$(SPHERE_CLI_VERSION)
 	$(GO_INSTALL) github.com/go-sphere/protoc-gen-route@$(PROTOC_GEN_ROUTE_VERSION)
+
+install/codegen: ## Install the tools required to generate server code
+	$(GO_INSTALL) github.com/wireinject/wire/cmd/wire@$(WIRE_VERSION)
+	$(GO_INSTALL) github.com/bufbuild/buf/cmd/buf@$(BUF_VERSION)
+	$(GO_INSTALL) google.golang.org/protobuf/cmd/protoc-gen-go@$(PROTOC_GEN_GO_VERSION)
 	$(GO_INSTALL) github.com/go-sphere/protoc-gen-sphere@$(PROTOC_GEN_SPHERE_VERSION)
 	$(GO_INSTALL) github.com/go-sphere/protoc-gen-sphere-errors@$(PROTOC_GEN_SPHERE_ERRORS_VERSION)
 	$(GO_INSTALL) github.com/go-sphere/protoc-gen-sphere-binding@$(PROTOC_GEN_SPHERE_BINDING_VERSION)

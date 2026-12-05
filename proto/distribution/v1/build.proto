@@ -1,0 +1,347 @@
+syntax = "proto3";
+
+package distribution.v1;
+
+import "buf/validate/validate.proto";
+import "google/api/annotations.proto";
+import "google/protobuf/timestamp.proto";
+import "sphere/binding/binding.proto";
+import "sphere/errors/errors.proto";
+
+// BuildService 管理安装包构建的上传授权、确认、查询与删除。
+// 制品文件的上传与下载由 storage/fileserver 的路由提供，不在本契约内。
+service BuildService {
+  // 签发一次上传授权：写入 pending 构建记录并返回一次性上传 URL。不幂等。
+  rpc CreateBuildUpload(CreateBuildUploadRequest) returns (CreateBuildUploadResponse) {
+    option (google.api.http) = {
+      post: "/v1/builds/uploads"
+      body: "*"
+    };
+  }
+
+  // 解析已上传的暂存包体，返回元数据预览与已有项目匹配结果（仅管理员）。
+  rpc InspectBuildUpload(InspectBuildUploadRequest) returns (InspectBuildUploadResponse) {
+    option (google.api.http) = {post: "/v1/builds/uploads/{upload_id}/inspect"};
+  }
+
+  // 确认制品已上传：解析包内元数据并把构建标记为 ready。已 ready 时幂等返回既有记录。
+  rpc FinalizeBuildUpload(FinalizeBuildUploadRequest) returns (FinalizeBuildUploadResponse) {
+    option (google.api.http) = {
+      post: "/v1/builds/uploads/{upload_id}/finalize"
+      body: "*"
+    };
+  }
+
+  // 取消未发布的暂存上传并立即清理制品文件（仅管理员）。
+  rpc CancelBuildUpload(CancelBuildUploadRequest) returns (CancelBuildUploadResponse) {
+    option (google.api.http) = {post: "/v1/builds/uploads/{upload_id}/cancel"};
+  }
+
+  // 按 upload_id 查询单个构建。pending 构建的 install_url 为空。
+  rpc GetBuild(GetBuildRequest) returns (GetBuildResponse) {
+    option (google.api.http) = {get: "/v1/builds/{upload_id}"};
+  }
+
+  // 更新构建的更新日志。
+  rpc UpdateBuild(UpdateBuildRequest) returns (UpdateBuildResponse) {
+    option (google.api.http) = {
+      patch: "/v1/builds/{upload_id}"
+      body: "*"
+    };
+  }
+
+  // 删除构建及其制品。删除后安装页、清单与下载地址立即失效。
+  rpc DeleteBuild(DeleteBuildRequest) returns (DeleteBuildResponse) {
+    option (google.api.http) = {delete: "/v1/builds/{upload_id}"};
+  }
+
+  // 批量删除构建及其制品。
+  rpc BatchDeleteBuilds(BatchDeleteBuildsRequest) returns (BatchDeleteBuildsResponse) {
+    option (google.api.http) = {
+      post: "/v1/builds/batch-delete"
+      body: "*"
+    };
+  }
+}
+
+// 申请上传授权。file_name 只用于判定平台，服务端不使用它构造存储 key。
+message CreateBuildUploadRequest {
+  string file_name = 1 [(buf.validate.field).string = {
+    min_len: 1
+    max_len: 255
+  }];
+  // Optional for administrator quick uploads; required when uploading into a specific project. A CLI token identifies its own project.
+  string project_id = 2 [(buf.validate.field).string = {pattern: "^([1-9][0-9]{0,18})?$"}];
+}
+
+message CreateBuildUploadResponse {
+  // 本次上传的构建标识，公开 URL 中使用。
+  string upload_id = 1;
+  // 一次性上传 URL，方法见 upload_method。
+  string upload_url = 2;
+  // 固定为 PUT。
+  string upload_method = 3;
+  // 上传授权过期时刻。过期后必须重新申请授权。
+  google.protobuf.Timestamp expires_at = 4;
+  // 单个制品的体积上限（字节）。
+  int64 max_bytes = 5;
+}
+
+// 解析暂存上传包体。
+message InspectBuildUploadRequest {
+  string upload_id = 1 [
+    (sphere.binding.location) = BINDING_LOCATION_URI,
+    (buf.validate.field).string = {pattern: "^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"}
+  ];
+}
+
+// 暂存上传包体的解析预览信息。
+message PackagePreview {
+  Platform platform = 1;
+  string app_title = 2;
+  string bundle_id = 3;
+  string bundle_version = 4;
+  string build_number = 5;
+  int64 file_size = 6;
+  // 提取出的 PNG 图标 data URL；无图标时为空。
+  string icon_data_url = 7;
+}
+
+// 极速上传匹配或自动创建后的项目摘要。
+message UploadProject {
+  string id = 1;
+  string name = 2;
+  Platform platform = 3;
+  string bundle_id = 4;
+  string slug = 5;
+  string project_url = 6;
+  bool password_protected = 7;
+}
+
+message InspectBuildUploadResponse {
+  string upload_id = 1;
+  PackagePreview package = 2;
+  // 若已存在同平台且同包 ID 的项目则返回摘要；否则为空。
+  UploadProject matched_project = 3;
+  // 未匹配项目时建议的默认短链 slug。
+  string suggested_slug = 4;
+}
+
+// 极速上传自动新建项目时的精简配置。
+message QuickCreateProjectInput {
+  // 留空时默认使用包内解析出的 app_title（最多 100 字符）。
+  string name = 1 [(buf.validate.field).string.max_len = 100];
+  // 可选自定义短链；留空自动生成。
+  string slug = 2 [(buf.validate.field).string = {pattern: "^([a-z0-9](?:[a-z0-9-]{0,62}[a-z0-9])?)?$"}];
+  // 留空表示公开下载；非空时为 8 到 128 位下载密码。
+  string password = 3 [(buf.validate.field).string.max_len = 128];
+}
+
+// 确认上传。请求体可选，可附带 release_notes 与极速建项目参数。
+message FinalizeBuildUploadRequest {
+  string upload_id = 1 [
+    (sphere.binding.location) = BINDING_LOCATION_URI,
+    (buf.validate.field).string = {pattern: "^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"}
+  ];
+  string release_notes = 2 [(buf.validate.field).string.max_len = 4000];
+  // 仅当本次上传为未绑定项目的暂存上传且需要自动新建项目时生效。
+  QuickCreateProjectInput create_project = 3;
+  // 为 true 表示客户端预期新建项目；若发布瞬间已存在同平台同包 ID 项目则返回冲突。
+  bool expect_new_project = 4;
+}
+
+message FinalizeBuildUploadResponse {
+  Build build = 1;
+  // 仅当 build.status 为 ready 时非空。
+  string install_url = 2;
+  // 所属项目摘要。
+  UploadProject project = 3;
+  // 本次确认是否自动新建了项目。
+  bool project_created = 4;
+}
+
+message CancelBuildUploadRequest {
+  string upload_id = 1 [
+    (sphere.binding.location) = BINDING_LOCATION_URI,
+    (buf.validate.field).string = {pattern: "^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"}
+  ];
+}
+
+message CancelBuildUploadResponse {
+  string upload_id = 1;
+}
+
+message GetBuildRequest {
+  string upload_id = 1 [
+    (sphere.binding.location) = BINDING_LOCATION_URI,
+    (buf.validate.field).string = {pattern: "^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"}
+  ];
+}
+
+message GetBuildResponse {
+  Build build = 1;
+  string install_url = 2;
+}
+
+message UpdateBuildRequest {
+  string upload_id = 1 [
+    (sphere.binding.location) = BINDING_LOCATION_URI,
+    (buf.validate.field).string = {pattern: "^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"}
+  ];
+  string release_notes = 2 [(buf.validate.field).string.max_len = 4000];
+}
+
+message UpdateBuildResponse {
+  Build build = 1;
+  string install_url = 2;
+}
+
+message DeleteBuildRequest {
+  string upload_id = 1 [
+    (sphere.binding.location) = BINDING_LOCATION_URI,
+    (buf.validate.field).string = {pattern: "^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"}
+  ];
+}
+
+message DeleteBuildResponse {
+  string upload_id = 1;
+}
+
+message BatchDeleteBuildsRequest {
+  repeated string upload_ids = 1 [(buf.validate.field).repeated = {
+    min_items: 1
+    max_items: 100
+    unique: true
+    items: {
+      string: {pattern: "^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"}
+    }
+  }];
+}
+
+message BatchDeleteBuildsResponse {
+  repeated string deleted_upload_ids = 1;
+}
+
+// 一次上传对应的构建记录。内部主键与存储 key 不对外暴露。
+message Build {
+  // 公开标识：UUIDv4，不可枚举。
+  string upload_id = 1;
+  Platform platform = 2;
+  BuildStatus status = 3;
+  // pending 时为空。
+  string app_title = 4;
+  // pending 时为空。
+  string bundle_id = 5;
+  // pending 时为空。
+  string bundle_version = 6;
+  // 制品字节数；pending 时为 0。
+  int64 file_size = 7;
+  google.protobuf.Timestamp created_at = 8;
+  // 确认成功时刻；pending 时不设置。
+  google.protobuf.Timestamp ready_at = 9;
+  // 构建号（iOS CFBundleVersion / Android versionCode）。
+  string build_number = 10;
+  // 可选更新日志。
+  string release_notes = 11;
+  // 应用图标访问地址；无图标时为空。
+  string icon_url = 12;
+  // 累计下载次数。
+  int64 download_count = 13;
+  // 上传来源（如 admin 或令牌名称）。
+  string upload_source = 14;
+  // 所属项目 ID。
+  string project_id = 15;
+}
+
+// 安装包平台。
+enum Platform {
+  PLATFORM_UNSPECIFIED = 0;
+  // iOS 安装包（.ipa），通过 itms-services 安装清单分发。
+  PLATFORM_IOS = 1;
+  // Android 安装包（.apk），直接下载安装。
+  PLATFORM_ANDROID = 2;
+}
+
+// 构建状态。
+enum BuildStatus {
+  BUILD_STATUS_UNSPECIFIED = 0;
+  // 上传授权已签发，制品未确认；公开入口不可用。
+  BUILD_STATUS_PENDING = 1;
+  // 制品已上传且元数据解析成功；公开入口可用。
+  BUILD_STATUS_READY = 2;
+}
+
+// BuildService 的业务错误。
+enum BuildError {
+  option (sphere.errors.default_status) = 500;
+
+  BUILD_ERROR_UNSPECIFIED = 0;
+  // upload_id 不存在。
+  BUILD_ERROR_NOT_FOUND = 1001 [(sphere.errors.options) = {
+    status: 404
+    reason: "BUILD_NOT_FOUND"
+    message: "Build not found"
+  }];
+  // 参数校验失败。
+  BUILD_ERROR_INVALID_PARAMETER = 1002 [(sphere.errors.options) = {
+    status: 400
+    reason: "INVALID_PARAMETER"
+    message: "Invalid parameter"
+  }];
+  // file_name 的扩展名不是 .ipa 或 .apk。
+  BUILD_ERROR_INVALID_FILE_TYPE = 1003 [(sphere.errors.options) = {
+    status: 400
+    reason: "INVALID_FILE_TYPE"
+    message: "Only .ipa and .apk files are accepted"
+  }];
+  // 制品无法解析、缺少必需元数据或元数据不满足规范化规则。
+  BUILD_ERROR_INVALID_PACKAGE = 1004 [(sphere.errors.options) = {
+    status: 400
+    reason: "INVALID_PACKAGE"
+    message: "The uploaded file is not a valid app package"
+  }];
+  // 确认时制品尚未上传或已被删除。
+  BUILD_ERROR_UPLOAD_NOT_READY = 1005 [(sphere.errors.options) = {
+    status: 409
+    reason: "UPLOAD_NOT_READY"
+    message: "The package has not been uploaded yet"
+  }];
+  // 确认时制品不存在且上传授权已过期，需重新申请授权。
+  BUILD_ERROR_UPLOAD_EXPIRED = 1006 [(sphere.errors.options) = {
+    status: 410
+    reason: "UPLOAD_EXPIRED"
+    message: "The upload authorization has expired"
+  }];
+  // 制品体积超过 upload.max_bytes。
+  BUILD_ERROR_TOO_LARGE = 1007 [(sphere.errors.options) = {
+    status: 413
+    reason: "TOO_LARGE"
+    message: "The package exceeds the maximum upload size"
+  }];
+  // 存储读写删失败。
+  BUILD_ERROR_STORAGE_FAILURE = 1008 [(sphere.errors.options) = {
+    status: 500
+    reason: "STORAGE_FAILURE"
+    message: "Storage operation failed"
+  }];
+  BUILD_ERROR_PLATFORM_MISMATCH = 1009 [(sphere.errors.options) = {
+    status: 400
+    reason: "PLATFORM_MISMATCH"
+    message: "The file extension does not match the project's platform"
+  }];
+  BUILD_ERROR_IDENTIFIER_MISMATCH = 1010 [(sphere.errors.options) = {
+    status: 422
+    reason: "IDENTIFIER_MISMATCH"
+    message: "The package's app identifier does not match the project"
+  }];
+  BUILD_ERROR_PROJECT_ALREADY_EXISTS = 1011 [(sphere.errors.options) = {
+    status: 409
+    reason: "PROJECT_ALREADY_EXISTS"
+    message: "A project already exists for this platform and app identifier"
+  }];
+  BUILD_ERROR_DUPLICATE_SLUG = 1012 [(sphere.errors.options) = {
+    status: 409
+    reason: "DUPLICATE_SLUG"
+    message: "A project already uses this short link slug"
+  }];
+}

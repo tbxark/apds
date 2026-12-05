@@ -34,7 +34,18 @@ jobs:
         run: git diff --exit-code -- go.mod go.sum
       - name: Lint
         run: make lint
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '24'
+          cache: npm
+          cache-dependency-path: web/package-lock.json
       - name: Build
         run: make build
+      - name: Lint console
+        run: make web/lint
+      - name: Check generated console client
+        run: |
+          make gen/dts
+          git diff --exit-code -- web/src/api/swagger/Api.ts
       - name: Test
         run: make test

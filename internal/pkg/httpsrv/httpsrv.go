@@ -10,8 +10,8 @@ import (
 	"github.com/go-sphere/sphere/log"
 	"github.com/go-sphere/sphere/server/httpz"
 	"github.com/go-sphere/sphere/server/middleware/cors"
+	"github.com/go-sphere/sphere/server/middleware/logger"
 	"github.com/go-sphere/sphere/server/middleware/requestid"
-	"github.com/go-sphere/sphere/server/middleware/stack"
 )
 
 func init() {
@@ -53,8 +53,7 @@ func UseCORS(engine httpx.Engine, origins []string) error {
 // opts sets the timeouts, request body cap and trusted proxies; see Options.
 // NewServer panics on an invalid trusted proxy, which Options.Validate reports.
 //
-// The engine-level middleware is sphere's standard stack (request ID, access
-// log, panic recovery, in that order; see server/middleware/stack), so every
+// The engine-level middleware adds a request ID, access log and panic recovery, so every
 // response carries X-Request-ID and the log entries carry request_id. The ID
 // is generated per request unless Options.TrustRequestID keeps a well-formed
 // one sent by the caller.
@@ -70,13 +69,43 @@ func NewServer(name, addr string, opts Options) httpx.Engine {
 	// Engine scope rather than a group's: engine middleware also covers the
 	// paths no route matched, and the access log and panic recovery must cover
 	// 404s too.
-	stackOpts := []stack.Option{stack.WithLogger(lg)}
+	var requestIDOpts []requestid.Option
 	if !opts.TrustRequestID {
-		stackOpts = append(stackOpts, stack.WithRequestID(requestid.WithAlwaysGenerate()))
+		requestIDOpts = append(requestIDOpts, requestid.WithAlwaysGenerate())
 	}
-	if err := stack.Apply(engine, stackOpts...); err != nil {
-		// Only creating metric instruments can fail, and none are enabled here.
-		panic(err)
-	}
+	engine.Use(requestid.New(requestIDOpts...), accessLog(lg), logger.RecoveryLog(lg, true))
 	return engine
+}
+
+type requestContext = httpx.Context
+
+type credentialLogContext struct {
+	requestContext
+	path string
+}
+
+func (c credentialLogContext) Path() string   { return c.path }
+func (credentialLogContext) RawQuery() string { return "" }
+
+func accessLog(lg log.BaseLogger) httpx.Middleware {
+	logRequest := logger.Log(lg)
+	return func(next httpx.Handler) httpx.Handler {
+		// Mask URL credentials for logging while routing the original request.
+		logged := logRequest(func(ctx httpx.Context) error {
+			if masked, ok := ctx.(credentialLogContext); ok {
+				return next(masked.requestContext)
+			}
+			return next(ctx)
+		})
+		return func(ctx httpx.Context) error {
+			path := ctx.Path()
+			switch {
+			case strings.HasPrefix(path, "/uploads/"):
+				return logged(credentialLogContext{ctx, "/uploads/:key"})
+			case strings.HasPrefix(path, "/get/"), strings.HasPrefix(path, "/files/"):
+				return logged(credentialLogContext{ctx, path})
+			}
+			return logged(ctx)
+		}
+	}
 }

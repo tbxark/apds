@@ -1,0 +1,169 @@
+package config
+
+import (
+	"fmt"
+	"net/url"
+	"os"
+	"path/filepath"
+	"strings"
+	"time"
+	"unicode/utf8"
+
+	"github.com/tbxark/apds/internal/pkg/httpsrv"
+)
+
+const (
+	defaultMaxUploadBytes int64 = 512 << 20
+	defaultReadTimeout          = 300
+)
+
+// Distribution is the app-distribution service configuration.
+type Distribution struct {
+	Database      DatabaseConfig    `json:"database" yaml:"database"`
+	Storage       StorageConfig     `json:"storage" yaml:"storage"`
+	FileServer    FileServerConfig  `json:"fileserver" yaml:"fileserver"`
+	Upload        UploadConfig      `json:"upload" yaml:"upload"`
+	PublicBaseURL string            `json:"public_base_url" yaml:"public_base_url"`
+	SigningSecret string            `json:"signing_secret" yaml:"signing_secret"`
+	Admin         AdminConfig       `json:"admin" yaml:"admin"`
+	InstallPage   InstallPageConfig `json:"install_page" yaml:"install_page"`
+	Sweep         SweepConfig       `json:"sweep" yaml:"sweep"`
+}
+
+type AdminConfig struct {
+	Username string `json:"username" yaml:"username"`
+	Password string `json:"password" yaml:"password"`
+}
+
+type DatabaseConfig struct {
+	Path        string `json:"path" yaml:"path"`
+	AutoMigrate bool   `json:"auto_migrate" yaml:"auto_migrate"`
+	WorkerID    int    `json:"worker_id" yaml:"worker_id"`
+}
+
+type StorageConfig struct {
+	RootDir string `json:"root_dir" yaml:"root_dir"`
+}
+
+type FileServerConfig struct {
+	PutBase       string `json:"put_base" yaml:"put_base"`
+	GetBase       string `json:"get_base" yaml:"get_base"`
+	KeyTTLSeconds int    `json:"key_ttl_seconds" yaml:"key_ttl_seconds"`
+}
+
+type UploadConfig struct {
+	MaxBytes int64 `json:"max_bytes" yaml:"max_bytes"`
+}
+
+type InstallPageConfig struct {
+	Title   string `json:"title" yaml:"title"`
+	LogoURL string `json:"logo_url" yaml:"logo_url"`
+}
+
+type SweepConfig struct {
+	Enabled           bool `json:"enabled" yaml:"enabled"`
+	IntervalSeconds   int  `json:"interval_seconds" yaml:"interval_seconds"`
+	PendingTTLSeconds int  `json:"pending_ttl_seconds" yaml:"pending_ttl_seconds"`
+}
+
+func defaultDistribution() Distribution {
+	return Distribution{
+		Database: DatabaseConfig{
+			Path:        "./var/apds.db",
+			AutoMigrate: true,
+			WorkerID:    1,
+		},
+		Storage: StorageConfig{RootDir: "./var/uploads"},
+		Admin:   AdminConfig{Username: "admin"},
+		FileServer: FileServerConfig{
+			PutBase:       "http://localhost:8899/uploads",
+			GetBase:       "http://localhost:8899/files",
+			KeyTTLSeconds: 300,
+		},
+		Upload:        UploadConfig{MaxBytes: defaultMaxUploadBytes},
+		PublicBaseURL: "http://localhost:8899",
+		InstallPage:   InstallPageConfig{Title: "App Distribution"},
+		Sweep: SweepConfig{
+			Enabled:           true,
+			IntervalSeconds:   3600,
+			PendingTTLSeconds: 86400,
+		},
+	}
+}
+
+func (d *Distribution) validate(http httpsrv.Options) error {
+	if d.Database.Path == "" || d.Storage.RootDir == "" {
+		return fmt.Errorf("database.path and storage.root_dir must be non-empty")
+	}
+	if d.Database.WorkerID < 0 || d.Database.WorkerID > 63 {
+		return fmt.Errorf("database.worker_id: %d is outside 0..63", d.Database.WorkerID)
+	}
+	if err := validateBaseURL(d.FileServer.PutBase, "/uploads"); err != nil {
+		return fmt.Errorf("fileserver.put_base: %w", err)
+	}
+	if err := validateBaseURL(d.FileServer.GetBase, "/files"); err != nil {
+		return fmt.Errorf("fileserver.get_base: %w", err)
+	}
+	if err := validateBaseURL(d.PublicBaseURL, ""); err != nil {
+		return fmt.Errorf("public_base_url: %w", err)
+	}
+	if d.Upload.MaxBytes <= 0 {
+		return fmt.Errorf("upload.max_bytes: must be > 0")
+	}
+	if body := http.MaxBodyBytes; body >= 0 && body < d.Upload.MaxBytes {
+		return fmt.Errorf("upload.max_bytes: %d exceeds effective api.http.max_body_bytes %d", d.Upload.MaxBytes, body)
+	}
+	const maxDurationSeconds = int64(1<<63-1) / int64(time.Second)
+	if read := int64(http.ReadTimeoutSeconds); read >= 0 && (read < 60 || read > maxDurationSeconds) {
+		return fmt.Errorf("api.http.read_timeout_seconds: %d is outside 60..%d", read, maxDurationSeconds)
+	}
+	if ttl := int64(d.FileServer.KeyTTLSeconds); ttl <= 0 || ttl > maxDurationSeconds-60 {
+		return fmt.Errorf("fileserver.key_ttl_seconds: must be between 1 and %d", maxDurationSeconds-60)
+	}
+	if d.Sweep.Enabled {
+		if interval := int64(d.Sweep.IntervalSeconds); interval <= 0 || interval > maxDurationSeconds {
+			return fmt.Errorf("sweep.interval_seconds: must be between 1 and %d", maxDurationSeconds)
+		}
+		if ttl := int64(d.Sweep.PendingTTLSeconds); ttl < 60 || ttl > maxDurationSeconds {
+			return fmt.Errorf("sweep.pending_ttl_seconds: must be between 60 and %d", maxDurationSeconds)
+		}
+	}
+	d.InstallPage.Title = strings.TrimSpace(d.InstallPage.Title)
+	if n := utf8.RuneCountInString(d.InstallPage.Title); n < 1 || n > 200 {
+		return fmt.Errorf("install_page.title: must be 1..200 characters")
+	}
+	if logo := d.InstallPage.LogoURL; logo != "" {
+		if _, err := parseHTTPURL(logo); err != nil {
+			return fmt.Errorf("install_page.logo_url: %w", err)
+		}
+	}
+	if err := os.MkdirAll(filepath.Dir(d.Database.Path), 0o750); err != nil {
+		return fmt.Errorf("database.path: %w", err)
+	}
+	if err := os.MkdirAll(d.Storage.RootDir, 0o750); err != nil {
+		return fmt.Errorf("storage.root_dir: %w", err)
+	}
+	return nil
+}
+
+func parseHTTPURL(raw string) (*url.URL, error) {
+	u, err := url.Parse(raw)
+	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Hostname() == "" || u.User != nil {
+		return nil, fmt.Errorf("must be an absolute http(s) URL without user information")
+	}
+	return u, nil
+}
+
+func validateBaseURL(raw, route string) error {
+	u, err := parseHTTPURL(raw)
+	if err != nil {
+		return err
+	}
+	if u.RawQuery != "" || u.ForceQuery || strings.Contains(raw, "#") {
+		return fmt.Errorf("must not contain a query or fragment")
+	}
+	if route != "" && !strings.HasSuffix(strings.TrimRight(u.EscapedPath(), "/"), route) {
+		return fmt.Errorf("path must end in %s", route)
+	}
+	return nil
+}

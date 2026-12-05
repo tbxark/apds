@@ -1,0 +1,237 @@
+syntax = "proto3";
+
+package distribution.v1;
+
+import "buf/validate/validate.proto";
+import "distribution/v1/build.proto";
+import "google/api/annotations.proto";
+import "google/protobuf/timestamp.proto";
+import "sphere/binding/binding.proto";
+import "sphere/errors/errors.proto";
+
+// ProjectService manages registered apps through the administrator's session.
+service ProjectService {
+  rpc CreateProject(CreateProjectRequest) returns (CreateProjectResponse) {
+    option (google.api.http) = {
+      post: "/v1/projects"
+      body: "*"
+    };
+  }
+  rpc ListProjects(ListProjectsRequest) returns (ListProjectsResponse) {
+    option (google.api.http) = {get: "/v1/projects"};
+  }
+  rpc UpdateProject(UpdateProjectRequest) returns (UpdateProjectResponse) {
+    option (google.api.http) = {
+      put: "/v1/projects/{project_id}"
+      body: "*"
+    };
+  }
+  rpc UpdateProjectAccess(UpdateProjectAccessRequest) returns (UpdateProjectAccessResponse) {
+    option (google.api.http) = {
+      put: "/v1/projects/{project_id}/access"
+      body: "*"
+    };
+  }
+  rpc TestProjectWebhook(TestProjectWebhookRequest) returns (TestProjectWebhookResponse) {
+    option (google.api.http) = {
+      post: "/v1/projects/{project_id}/webhook/test"
+      body: "*"
+    };
+  }
+  rpc DeleteProject(DeleteProjectRequest) returns (DeleteProjectResponse) {
+    option (google.api.http) = {delete: "/v1/projects/{project_id}"};
+  }
+  rpc ListProjectBuilds(ListProjectBuildsRequest) returns (ListProjectBuildsResponse) {
+    option (google.api.http) = {get: "/v1/projects/{project_id}/builds"};
+  }
+}
+
+message Project {
+  string id = 1;
+  string name = 2;
+  Platform platform = 3;
+  string bundle_id = 4;
+  bool password_protected = 5;
+  string description = 6;
+  string slug = 7;
+  int32 max_builds = 8;
+  string webhook_url = 9;
+  bool webhook_secret_configured = 10;
+  string project_url = 11;
+  int64 build_count = 12;
+  int64 total_file_size = 13;
+  int64 total_downloads = 14;
+  Build latest_build = 15;
+  string latest_install_url = 16;
+  google.protobuf.Timestamp created_at = 17;
+  google.protobuf.Timestamp updated_at = 18;
+}
+
+message CreateProjectRequest {
+  string name = 1 [(buf.validate.field).string = {
+    min_len: 1
+    max_len: 100
+  }];
+  Platform platform = 2 [(buf.validate.field).enum = {
+    in: [
+      1,
+      2
+    ]
+  }];
+  string bundle_id = 3 [(buf.validate.field).string = {pattern: "^[A-Za-z0-9._-]{1,256}$"}];
+  // Omit the password to make downloads publicly accessible.
+  string password = 4 [(buf.validate.field).string.max_len = 128];
+  string description = 5 [(buf.validate.field).string.max_len = 500];
+  // Optional short link slug; generated automatically when empty.
+  string slug = 6 [(buf.validate.field).string = {pattern: "^([a-z0-9](?:[a-z0-9-]{0,62}[a-z0-9])?)?$"}];
+  // Maximum ready builds to keep; 0 means unlimited.
+  int32 max_builds = 7 [(buf.validate.field).int32 = {
+    gte: 0
+    lte: 1000
+  }];
+}
+
+message CreateProjectResponse {
+  Project project = 1;
+}
+
+message ListProjectsRequest {}
+
+message ListProjectsResponse {
+  repeated Project projects = 1;
+}
+
+message UpdateProjectRequest {
+  string project_id = 1 [
+    (sphere.binding.location) = BINDING_LOCATION_URI,
+    (buf.validate.field).string = {pattern: "^[1-9][0-9]{0,18}$"}
+  ];
+  string name = 2 [(buf.validate.field).string = {
+    min_len: 1
+    max_len: 100
+  }];
+  string description = 3 [(buf.validate.field).string.max_len = 500];
+  string slug = 4 [(buf.validate.field).string = {pattern: "^[a-z0-9](?:[a-z0-9-]{0,62}[a-z0-9])?$"}];
+  int32 max_builds = 5 [(buf.validate.field).int32 = {
+    gte: 0
+    lte: 1000
+  }];
+  string webhook_url = 6 [(buf.validate.field).string.max_len = 1024];
+  // When empty and clear_webhook_secret is false, keeps the existing secret.
+  string webhook_secret = 7 [(buf.validate.field).string.max_len = 256];
+  bool clear_webhook_secret = 8;
+}
+
+message UpdateProjectResponse {
+  Project project = 1;
+}
+
+message UpdateProjectAccessRequest {
+  string project_id = 1 [
+    (sphere.binding.location) = BINDING_LOCATION_URI,
+    (buf.validate.field).string = {pattern: "^[1-9][0-9]{0,18}$"}
+  ];
+  // An empty password makes downloads publicly accessible.
+  string password = 2 [(buf.validate.field).string.max_len = 128];
+}
+
+message UpdateProjectAccessResponse {
+  Project project = 1;
+}
+
+message TestProjectWebhookRequest {
+  string project_id = 1 [
+    (sphere.binding.location) = BINDING_LOCATION_URI,
+    (buf.validate.field).string = {pattern: "^[1-9][0-9]{0,18}$"}
+  ];
+  // Optional override URL; uses saved webhook_url when empty.
+  string webhook_url = 2 [(buf.validate.field).string.max_len = 1024];
+  // Optional override secret; uses saved webhook_secret when empty.
+  string webhook_secret = 3 [(buf.validate.field).string.max_len = 256];
+}
+
+message TestProjectWebhookResponse {
+  int32 status_code = 1;
+  string response_snippet = 2;
+  int64 duration_ms = 3;
+}
+
+message DeleteProjectRequest {
+  option (sphere.binding.default_location) = BINDING_LOCATION_QUERY;
+
+  string project_id = 1 [
+    (sphere.binding.location) = BINDING_LOCATION_URI,
+    (buf.validate.field).string = {pattern: "^[1-9][0-9]{0,18}$"}
+  ];
+  // When true, removes all builds and artifacts belonging to this project first.
+  bool force = 2;
+}
+
+message DeleteProjectResponse {
+  string project_id = 1;
+}
+
+message ListProjectBuildsRequest {
+  option (sphere.binding.default_location) = BINDING_LOCATION_QUERY;
+
+  string project_id = 1 [
+    (sphere.binding.location) = BINDING_LOCATION_URI,
+    (buf.validate.field).string = {pattern: "^[1-9][0-9]{0,18}$"}
+  ];
+  int64 page = 2 [(buf.validate.field).int64.gte = 0];
+  int64 page_size = 3 [(buf.validate.field).int64 = {
+    gte: 0
+    lte: 100
+  }];
+  string query = 4 [(buf.validate.field).string.max_len = 128];
+  string status = 5 [(buf.validate.field).string = {
+    in: [
+      "",
+      "all",
+      "ready",
+      "pending"
+    ]
+  }];
+}
+
+message ListProjectBuildsResponse {
+  repeated GetBuildResponse builds = 1;
+  int64 total_page = 2;
+  int64 total_size = 3;
+}
+
+enum ProjectError {
+  option (sphere.errors.default_status) = 500;
+
+  PROJECT_ERROR_UNSPECIFIED = 0;
+  PROJECT_ERROR_NOT_FOUND = 1001 [(sphere.errors.options) = {
+    status: 404
+    reason: "PROJECT_NOT_FOUND"
+    message: "Project not found"
+  }];
+  PROJECT_ERROR_DUPLICATE = 1002 [(sphere.errors.options) = {
+    status: 409
+    reason: "DUPLICATE_PROJECT"
+    message: "A project already uses this platform and app identifier"
+  }];
+  PROJECT_ERROR_HAS_BUILDS = 1003 [(sphere.errors.options) = {
+    status: 409
+    reason: "PROJECT_HAS_BUILDS"
+    message: "Delete the project's builds before deleting the project"
+  }];
+  PROJECT_ERROR_INVALID_PARAMETER = 1004 [(sphere.errors.options) = {
+    status: 400
+    reason: "INVALID_PARAMETER"
+    message: "Invalid project parameter"
+  }];
+  PROJECT_ERROR_DUPLICATE_SLUG = 1005 [(sphere.errors.options) = {
+    status: 409
+    reason: "DUPLICATE_SLUG"
+    message: "A project already uses this short link slug"
+  }];
+  PROJECT_ERROR_WEBHOOK_FAILED = 1006 [(sphere.errors.options) = {
+    status: 502
+    reason: "WEBHOOK_FAILED"
+    message: "Webhook delivery failed"
+  }];
+}

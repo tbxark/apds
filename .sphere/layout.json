@@ -50,6 +50,7 @@
     ],
     "generated": [
       "api/**",
+      "internal/pkg/database/ent/**",
       "build/**",
       "var/**",
       "config.json",

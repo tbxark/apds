@@ -1,0 +1,369 @@
+package mount
+
+import (
+	"errors"
+	"io"
+	"net/http"
+	"net/url"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/go-sphere/httpx"
+	biz "github.com/tbxark/apds/internal/biz/distribution"
+	"github.com/tbxark/apds/internal/pkg/access"
+	"github.com/tbxark/apds/internal/pkg/database/ent"
+	"github.com/tbxark/apds/internal/pkg/database/ent/build"
+	"github.com/tbxark/apds/internal/pkg/database/ent/project"
+	"github.com/tbxark/apds/internal/pkg/installpage"
+)
+
+const (
+	unlockLifetime        = 30 * time.Minute
+	downloadGrantLifetime = 5 * time.Minute
+	downloadGrantParam    = "grant"
+	projectHistoryLimit   = 10
+)
+
+func (a *App) mountDownloads(engine httpx.Engine, root httpx.Router) {
+	files := engine.Group("/files")
+	files.Use(a.authorizeFile)
+	a.files.RegisterFileDownloader(files)
+	root.GET("/get/:upload_id", a.installPage)
+	root.POST("/get/:upload_id", credentialRateLimit()(a.unlockProject))
+	root.GET("/get/:upload_id/app.plist", a.installPlist)
+	root.GET("/p/:slug", a.projectInstallPage)
+	root.POST("/p/:slug", credentialRateLimit()(a.unlockProjectBySlug))
+	root.GET("/icons/:upload_id", a.serveIcon)
+}
+
+func (a *App) installPage(ctx httpx.Context) error {
+	row, p, err := a.installable(ctx)
+	if err != nil {
+		return installError(ctx, err)
+	}
+	lang := preferLang(ctx)
+	grant, locked := a.resolveDownloadGrant(ctx, row, p)
+	if locked {
+		return a.passwordPage(ctx, p, false, lang)
+	}
+	shareURL := a.uc.InstallURL(row)
+	manifestURL := shareURL + "/app.plist"
+	if grant != "" {
+		manifestURL += "?" + url.Values{downloadGrantParam: {grant}}.Encode()
+	}
+	body, err := a.pages.Render(installpage.RenderOptions{
+		Row:         row,
+		ProjectName: p.Name,
+		ShareURL:    shareURL,
+		ManifestURL: manifestURL,
+		PackageURL:  a.packageURL(row, grant),
+		IconURL:     a.iconURL(row, grant),
+		ProjectURL:  a.uc.ProjectURL(biz.ProjectSlug(p)),
+		Lang:        lang,
+	})
+	if err != nil {
+		return err
+	}
+	return html(ctx, http.StatusOK, body)
+}
+
+func (a *App) projectInstallPage(ctx httpx.Context) error {
+	p, err := a.uc.ProjectBySlug(ctx.Context(), ctx.Param("slug"))
+	if err != nil {
+		return installError(ctx, err)
+	}
+	lang := preferLang(ctx)
+	now := time.Now()
+	var unlockExpires time.Time
+	if p.PasswordHash != "" {
+		subject := strconv.FormatInt(p.ID, 10)
+		cookie, _ := ctx.Cookie(unlockCookieName(subject))
+		unlockExpires = a.grants.Expiry(cookie, "unlock", subject, p.AccessVersion, now)
+		if unlockExpires.IsZero() {
+			return a.passwordPage(ctx, p, false, lang)
+		}
+	}
+	builds, err := a.uc.ListRecentReadyBuildsByProject(ctx.Context(), p.ID, projectHistoryLimit)
+	if err != nil {
+		return installError(ctx, err)
+	}
+	if len(builds) == 0 {
+		body, renderErr := a.pages.EmptyProject(p.Name, platformLabel(p.Platform), p.BundleID, lang)
+		if renderErr != nil {
+			return renderErr
+		}
+		return html(ctx, http.StatusOK, body)
+	}
+	latest := builds[0]
+	grant := ""
+	if p.PasswordHash != "" {
+		grant = a.grants.Issue("download", latest.UploadID, p.AccessVersion, earliest(unlockExpires, now.Add(downloadGrantLifetime)))
+	}
+	shareURL := a.uc.ProjectURL(biz.ProjectSlug(p))
+	manifestURL := a.uc.InstallURL(latest) + "/app.plist"
+	if grant != "" {
+		manifestURL += "?" + url.Values{downloadGrantParam: {grant}}.Encode()
+	}
+	var history []installpage.HistoryItem
+	if len(builds) > 1 {
+		history = make([]installpage.HistoryItem, 0, len(builds))
+		for idx, item := range builds {
+			history = append(history, installpage.HistoryItem{
+				Version:      item.BundleVersion,
+				BuildNumber:  item.BuildNumber,
+				Size:         installpage.HumanSize(item.FileSize),
+				When:         time.Unix(item.CreatedAt, 0).UTC().Format(time.RFC3339),
+				ReleaseNotes: item.ReleaseNotes,
+				URL:          "/get/" + item.UploadID,
+				Current:      idx == 0,
+			})
+		}
+	}
+	body, err := a.pages.Render(installpage.RenderOptions{
+		Row:         latest,
+		ProjectName: p.Name,
+		ShareURL:    shareURL,
+		ManifestURL: manifestURL,
+		PackageURL:  a.packageURL(latest, grant),
+		IconURL:     a.iconURL(latest, grant),
+		History:     history,
+		Lang:        lang,
+	})
+	if err != nil {
+		return err
+	}
+	return html(ctx, http.StatusOK, body)
+}
+
+func (a *App) unlockProject(ctx httpx.Context) error {
+	noStore(ctx)
+	if err := sameOrigin(ctx); err != nil {
+		return err
+	}
+	row, p, err := a.installable(ctx)
+	if err != nil {
+		return installError(ctx, err)
+	}
+	return a.handleUnlockSubmit(ctx, p, "/get/"+row.UploadID)
+}
+
+func (a *App) unlockProjectBySlug(ctx httpx.Context) error {
+	noStore(ctx)
+	if err := sameOrigin(ctx); err != nil {
+		return err
+	}
+	p, err := a.uc.ProjectBySlug(ctx.Context(), ctx.Param("slug"))
+	if err != nil {
+		return installError(ctx, err)
+	}
+	return a.handleUnlockSubmit(ctx, p, "/p/"+biz.ProjectSlug(p))
+}
+
+func (a *App) handleUnlockSubmit(ctx httpx.Context, p *ent.Project, redirectTo string) error {
+	lang := preferLang(ctx)
+	if p.PasswordHash == "" {
+		return ctx.Redirect(http.StatusSeeOther, redirectTo)
+	}
+	raw, err := io.ReadAll(io.LimitReader(ctx.BodyReader(), maxFormBytes+1))
+	if err != nil || len(raw) > maxFormBytes {
+		return a.passwordPage(ctx, p, true, lang)
+	}
+	form, err := url.ParseQuery(string(raw))
+	if err != nil || !access.CheckPassword(p.PasswordHash, form.Get("password")) {
+		return a.passwordPage(ctx, p, true, lang)
+	}
+	subject := strconv.FormatInt(p.ID, 10)
+	unlock := a.grants.Issue("unlock", subject, p.AccessVersion, time.Now().Add(unlockLifetime))
+	ctx.SetCookie(a.cookie(ctx, unlockCookieName(subject), unlock, "/", int(unlockLifetime.Seconds())))
+	return ctx.Redirect(http.StatusSeeOther, redirectTo)
+}
+
+func (a *App) installPlist(ctx httpx.Context) error {
+	noStore(ctx)
+	row, p, err := a.installable(ctx)
+	if err != nil {
+		return installError(ctx, err)
+	}
+	if row.Platform != build.PlatformIos {
+		return installError(ctx, biz.ErrBuildNotFound)
+	}
+	grant := ctx.Query(downloadGrantParam)
+	if !a.canDownload(row, p, grant) {
+		return ctx.Text(http.StatusForbidden, "Open the installation page to unlock this download.")
+	}
+	body, err := a.pages.Plist(row, a.packageURL(row, grant))
+	if err != nil {
+		return err
+	}
+	ctx.SetHeader("X-Content-Type-Options", "nosniff")
+	return ctx.Bytes(http.StatusOK, body, "application/xml")
+}
+
+func (a *App) serveIcon(ctx httpx.Context) error {
+	row, p, file, err := a.uc.GetIcon(ctx.Context(), ctx.Param("upload_id"))
+	if err != nil {
+		if errors.Is(err, biz.ErrBuildNotFound) {
+			return ctx.NoContent(http.StatusNotFound)
+		}
+		return err
+	}
+	defer func() {
+		if file.Reader != nil {
+			_ = file.Reader.Close()
+		}
+	}()
+	if !a.canViewIcon(ctx, row, p) {
+		return ctx.NoContent(http.StatusForbidden)
+	}
+	data, err := io.ReadAll(io.LimitReader(file.Reader, 2<<20+1))
+	if err != nil {
+		return err
+	}
+	ctx.SetHeader("X-Content-Type-Options", "nosniff")
+	if p.PasswordHash == "" {
+		ctx.SetHeader("Cache-Control", "public, max-age=3600")
+	} else {
+		noStore(ctx)
+	}
+	return ctx.Bytes(http.StatusOK, data, "image/png")
+}
+
+func (a *App) canViewIcon(ctx httpx.Context, row *ent.Build, p *ent.Project) bool {
+	if p.PasswordHash == "" {
+		return true
+	}
+	if a.canDownload(row, p, ctx.Query(downloadGrantParam)) {
+		return true
+	}
+	if a.isAdminSession(ctx) {
+		return true
+	}
+	subject := strconv.FormatInt(p.ID, 10)
+	cookie, _ := ctx.Cookie(unlockCookieName(subject))
+	return !a.grants.Expiry(cookie, "unlock", subject, p.AccessVersion, time.Now()).IsZero()
+}
+
+func (a *App) authorizeFile(next httpx.Handler) httpx.Handler {
+	return func(ctx httpx.Context) error {
+		noStore(ctx)
+		row, p, err := a.uc.GetDownloadable(ctx.Context(), strings.TrimPrefix(ctx.Param("filename"), "/"))
+		if err != nil {
+			return installError(ctx, err)
+		}
+		if !a.canDownload(row, p, ctx.Query(downloadGrantParam)) {
+			return ctx.Text(http.StatusForbidden, "Open the installation page to unlock this download.")
+		}
+		if ctx.Method() == http.MethodGet {
+			rng := ctx.Header("Range")
+			if rng == "" || strings.HasPrefix(rng, "bytes=0-") {
+				a.uc.IncrementDownloadCount(ctx.Context(), row.ID)
+			}
+		}
+		return next(ctx)
+	}
+}
+
+func (a *App) resolveDownloadGrant(ctx httpx.Context, row *ent.Build, p *ent.Project) (grant string, locked bool) {
+	if p.PasswordHash == "" {
+		return "", false
+	}
+	subject := strconv.FormatInt(p.ID, 10)
+	cookie, _ := ctx.Cookie(unlockCookieName(subject))
+	now := time.Now()
+	expires := a.grants.Expiry(cookie, "unlock", subject, p.AccessVersion, now)
+	if expires.IsZero() {
+		return "", true
+	}
+	return a.grants.Issue("download", row.UploadID, p.AccessVersion, earliest(expires, now.Add(downloadGrantLifetime))), false
+}
+
+func (a *App) canDownload(row *ent.Build, p *ent.Project, grant string) bool {
+	if grant == "" {
+		return p.PasswordHash == ""
+	}
+	return !a.grants.Expiry(grant, "download", row.UploadID, p.AccessVersion, time.Now()).IsZero()
+}
+
+func (a *App) installable(ctx httpx.Context) (*ent.Build, *ent.Project, error) {
+	row, err := a.uc.GetInstallable(ctx.Context(), ctx.Param("upload_id"))
+	if err != nil {
+		return nil, nil, err
+	}
+	p, err := a.uc.Project(ctx.Context(), row.ProjectID)
+	return row, p, err
+}
+
+func (a *App) packageURL(row *ent.Build, grant string) string {
+	if grant == "" {
+		return a.files.GenerateURL(row.StorageKey)
+	}
+	return a.files.GenerateURL(row.StorageKey) + "?" + url.Values{downloadGrantParam: {grant}}.Encode()
+}
+
+func (a *App) iconURL(row *ent.Build, grant string) string {
+	base := a.uc.IconURL(row)
+	if base == "" {
+		return ""
+	}
+	if grant == "" {
+		return base
+	}
+	return base + "?" + url.Values{downloadGrantParam: {grant}}.Encode()
+}
+
+func (a *App) passwordPage(ctx httpx.Context, p *ent.Project, failed bool, lang string) error {
+	body, err := a.pages.Password(p.Name, platformLabel(p.Platform), failed, lang)
+	if err != nil {
+		return err
+	}
+	status := http.StatusOK
+	if failed {
+		status = http.StatusUnauthorized
+	}
+	return html(ctx, status, body)
+}
+
+func platformLabel(p project.Platform) string {
+	if p == project.PlatformIos {
+		return "iOS"
+	}
+	return "Android"
+}
+
+func preferLang(ctx httpx.Context) string {
+	accept := strings.ToLower(ctx.Header("Accept-Language"))
+	if accept == "" {
+		return "en"
+	}
+	first, _, _ := strings.Cut(accept, ",")
+	if strings.HasPrefix(strings.TrimSpace(first), "zh") {
+		return "zh"
+	}
+	return "en"
+}
+
+func unlockCookieName(projectID string) string {
+	return "apds_unlock_" + projectID
+}
+
+func earliest(a, b time.Time) time.Time {
+	if a.Before(b) {
+		return a
+	}
+	return b
+}
+
+func installError(ctx httpx.Context, err error) error {
+	if errors.Is(err, biz.ErrBuildNotFound) || errors.Is(err, biz.ErrProjectNotFound) {
+		return html(ctx, http.StatusNotFound, []byte("<!doctype html><title>Not found</title><h1>Not found</h1>"))
+	}
+	return err
+}
+
+func html(ctx httpx.Context, status int, body []byte) error {
+	noStore(ctx)
+	ctx.SetHeader("X-Content-Type-Options", "nosniff")
+	ctx.SetHeader("X-Frame-Options", "DENY")
+	return ctx.Bytes(status, body, "text/html; charset=utf-8")
+}

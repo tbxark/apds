@@ -1,0 +1,62 @@
+syntax = "proto3";
+
+package distribution.v1;
+
+import "distribution/v1/build.proto";
+import "google/api/annotations.proto";
+
+// SystemService reports the effective deployment settings and runtime overview to the administrator.
+service SystemService {
+  rpc GetSystemSettings(GetSystemSettingsRequest) returns (GetSystemSettingsResponse) {
+    option (google.api.http) = {get: "/v1/system/settings"};
+  }
+  rpc GetSystemOverview(GetSystemOverviewRequest) returns (GetSystemOverviewResponse) {
+    option (google.api.http) = {get: "/v1/system/overview"};
+  }
+  rpc TriggerSystemSweep(TriggerSystemSweepRequest) returns (TriggerSystemSweepResponse) {
+    option (google.api.http) = {post: "/v1/system/sweep"};
+  }
+}
+
+message GetSystemSettingsRequest {}
+
+message GetSystemSettingsResponse {
+  string version = 1;
+  string administrator = 2;
+  string install_page_title = 3;
+  string public_base_url = 4;
+  string upload_base_url = 5;
+  string download_base_url = 6;
+  int64 max_upload_bytes = 7;
+  int64 upload_grant_seconds = 8;
+  bool pending_cleanup_enabled = 9;
+  int64 pending_cleanup_interval_seconds = 10;
+  int64 pending_upload_ttl_seconds = 11;
+}
+
+message GetSystemOverviewRequest {}
+
+message RecentBuild {
+  string project_id = 1;
+  string project_name = 2;
+  string project_slug = 3;
+  Build build = 4;
+  string install_url = 5;
+}
+
+message GetSystemOverviewResponse {
+  int64 project_count = 1;
+  int64 build_count = 2;
+  int64 ready_build_count = 3;
+  int64 pending_build_count = 4;
+  int64 total_file_size = 5;
+  int64 total_downloads = 6;
+  repeated RecentBuild recent_builds = 7;
+}
+
+message TriggerSystemSweepRequest {}
+
+message TriggerSystemSweepResponse {
+  int64 removed_pending_builds = 1;
+  int64 removed_expired_sessions = 2;
+}

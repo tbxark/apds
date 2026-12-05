@@ -1,36 +1,23 @@
-# AI Agent Guide
+# Repository Guidelines
 
-## Layout Profile
+## Project Structure
 
-This is the minimal Sphere layout: Protobuf/Buf, generated HTTP handlers on
-stdx (net/http), Wire, Docker, and one greet example. It has no database,
-authentication, Swagger, dashboard, Telegram, WeChat, or deployment scripts.
+APDS distributes iOS and Android builds. The Go server starts in `cmd/app/` and the CLI lives in `cmd/apds/`. HTTP routes are mounted in `internal/server/`. Distribution handlers live in `internal/service/distribution/`, with business logic in `internal/biz/distribution/`. Ent schemas are in `internal/pkg/database/schema/`, and protobuf contracts are in `proto/<domain>/v1/`. The React console lives in `web/src/`, with imported assets in `web/src/assets/` and static files in `web/public/`. Go tests sit alongside the code they cover.
 
-## Ownership and Extension
+## Build and Local Development
 
-Read `.sphere/layout.json` before modifying files. Never edit generated paths
-by hand. Treat mixed paths as three-way merge seams and assume every
-unclassified path is project-owned.
+- Use the Go version in `go.mod` and Node 24, which CI uses. On a fresh checkout, run `make install`, `make gen/all`, and `make gen/conf` to install pinned tools, generate Go code, and create local configuration.
+- Run `go run ./cmd/app --config ./config.json` to start the backend. For the console, run `npm --prefix web ci --include=dev` and `npm --prefix web run dev` in a second terminal. Vite proxies API and upload requests to port 8899 by default.
+- Run `make build` to compile the Go binaries and embed the production console. Run `make check` for dependency, lint, and test checks.
 
-Add contracts under `proto/<domain>/v1`, business logic under
-`internal/biz/<domain>` when needed, and service implementations under
-`internal/service/<domain>`. Product logic must not be placed in layout-owned
-CI, generation, app-bootstrap, or HTTP-adapter files.
+## Coding Style and Generation
 
-See `docs/LAYOUT_CONTRACT.md` for the complete authoring and synchronization
-protocol, including legacy-project adoption and conflict handling.
+Run `make fmt` for Go and protobuf formatting. Use Go's standard tab indentation and match the console's two-space TypeScript indentation. Run `npm --prefix web run lint` for Oxlint. Check `.sphere/layout.json` before changing scaffold files. Edit source contracts and schemas, then regenerate their outputs. After distribution API changes, run `make gen/dts` to refresh the TypeScript client. Run `make codegen-check` and refresh `codegen.sha256` with `make codegen-baseline` when protobuf output changes intentionally.
 
-## Workflow
+## Testing
 
-- `make gen/all` regenerates Proto and Wire outputs.
-- `make test` runs Go tests.
-- `make lint` checks Go and Buf without rewriting files.
-- `make check` verifies dependencies, formatting, lint, and tests.
-- `make codegen-check` compares generated `api/**` with the tracked
-  `codegen.sha256` baseline; refresh it with `make codegen-baseline` after
-  Proto changes or a generator bump in `codegen.versions`, and commit it.
-- `make build` builds the application.
+Use Go's standard `testing` package and name tests `TestBehavior` in `*_test.go` files. Use `t.TempDir()` for test files and `httptest` for HTTP handlers. Run `make test` for the full Go suite or `go test ./cmd/apds` for the CLI flow.
 
-After changing constructors, provider sets, or Proto, regenerate before
-testing. Delivery requires `make check`, `make build`, and review of tracked
-generated changes.
+## Commits and Pull Requests
+
+Follow the history's `feat: Initial commit` example with short, imperative subjects and a type prefix. Describe the behavior change and validation in the PR, link relevant issues, and include screenshots for visible console changes.

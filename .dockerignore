@@ -1,9 +1,12 @@
 /.idea
+/.git
 /.vscode
 /build
 /db
 /var
 /api
+/internal/pkg/database/ent
+/app-distribution-server
 /swagger
 /devops
 /config.json
@@ -12,3 +15,6 @@
 /go.work
 /go.work.sum
 **/node_modules
+/web/dist
+/web/.env.local
+/web/.env.*.local

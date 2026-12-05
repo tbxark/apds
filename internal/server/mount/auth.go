@@ -1,0 +1,198 @@
+package mount
+
+import (
+	"crypto/rand"
+	"crypto/sha256"
+	"crypto/subtle"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"io"
+	"net/http"
+	"strings"
+	"time"
+
+	"github.com/go-sphere/httpx"
+	"github.com/go-sphere/httpx/stdx"
+	"github.com/go-sphere/sphere/server/middleware/ratelimiter"
+	distributionv1 "github.com/tbxark/apds/api/distribution/v1"
+	biz "github.com/tbxark/apds/internal/biz/distribution"
+	"golang.org/x/time/rate"
+)
+
+const (
+	adminCookie  = "apds_admin"
+	adminSession = 24 * time.Hour
+	maxFormBytes = 4096
+)
+
+var originProtection http.CrossOriginProtection
+
+type adminAuth struct {
+	username  [sha256.Size]byte
+	password  [sha256.Size]byte
+	adminHash string
+}
+
+func newAdminAuth(username, password string) adminAuth {
+	fp := sha256.Sum256([]byte(username + "\x00" + password))
+	return adminAuth{
+		username:  sha256.Sum256([]byte(username)),
+		password:  sha256.Sum256([]byte(password)),
+		adminHash: hex.EncodeToString(fp[:]),
+	}
+}
+
+func noStore(ctx httpx.Context) {
+	ctx.SetHeader("Cache-Control", "no-store")
+	ctx.SetHeader("Referrer-Policy", "no-referrer")
+}
+
+func sameOrigin(ctx httpx.Context) error {
+	native, ok := httpx.AsNativeContext[*stdx.Native](ctx)
+	if !ok || originProtection.Check(native.Request()) != nil {
+		return distributionv1.TokenError_TOKEN_ERROR_FORBIDDEN
+	}
+	return nil
+}
+
+func credentialRateLimit() httpx.Middleware {
+	return ratelimiter.NewRateLimiter(func(ctx httpx.Context) string {
+		return ctx.ClientIP()
+	}, func(httpx.Context) (*rate.Limiter, time.Duration) {
+		return rate.NewLimiter(rate.Every(5*time.Second), 8), 5 * time.Minute
+	})
+}
+
+func (a *App) mountAdmin(root httpx.Router) {
+	root.POST("/auth/login", credentialRateLimit()(a.login))
+	root.GET("/auth/session", a.session)
+	root.POST("/auth/logout", a.logout)
+}
+
+func (a *App) login(ctx httpx.Context) error {
+	noStore(ctx)
+	if err := sameOrigin(ctx); err != nil {
+		return err
+	}
+	var body struct {
+		Username string `json:"username"`
+		Password string `json:"password"`
+	}
+	raw, err := io.ReadAll(io.LimitReader(ctx.BodyReader(), maxFormBytes+1))
+	if err != nil || len(raw) > maxFormBytes || json.Unmarshal(raw, &body) != nil {
+		return distributionv1.TokenError_TOKEN_ERROR_INVALID_PARAMETER
+	}
+	username, password := sha256.Sum256([]byte(body.Username)), sha256.Sum256([]byte(body.Password))
+	if subtle.ConstantTimeCompare(username[:], a.admin.username[:])&subtle.ConstantTimeCompare(password[:], a.admin.password[:]) != 1 {
+		return distributionv1.TokenError_TOKEN_ERROR_UNAUTHORIZED
+	}
+	if err := a.clearAdminSession(ctx); err != nil {
+		return err
+	}
+	session := rand.Text()
+	if err := a.uc.CreateAdminSession(ctx.Context(), session, a.admin.adminHash, adminSession); err != nil {
+		return err
+	}
+	ctx.SetCookie(a.cookie(ctx, adminCookie, session, "/", int(adminSession.Seconds())))
+	return ctx.NoContent(http.StatusNoContent)
+}
+
+func (a *App) session(ctx httpx.Context) error {
+	noStore(ctx)
+	if err := a.requireAdmin(ctx); err != nil {
+		return err
+	}
+	return ctx.NoContent(http.StatusNoContent)
+}
+
+func (a *App) logout(ctx httpx.Context) error {
+	noStore(ctx)
+	if err := sameOrigin(ctx); err != nil {
+		return err
+	}
+	if err := a.clearAdminSession(ctx); err != nil {
+		return err
+	}
+	ctx.SetCookie(a.cookie(ctx, adminCookie, "", "/", -1))
+	return ctx.NoContent(http.StatusNoContent)
+}
+
+func (a *App) clearAdminSession(ctx httpx.Context) error {
+	session, err := ctx.Cookie(adminCookie)
+	if err != nil || session == "" {
+		return nil
+	}
+	return a.uc.DeleteAdminSession(ctx.Context(), session)
+}
+
+func (a *App) requireAdmin(ctx httpx.Context) error {
+	session, err := ctx.Cookie(adminCookie)
+	if err != nil || session == "" {
+		return distributionv1.TokenError_TOKEN_ERROR_UNAUTHORIZED
+	}
+	valid, err := a.uc.ValidateAdminSession(ctx.Context(), session, a.admin.adminHash)
+	if err != nil {
+		return err
+	}
+	if !valid {
+		return distributionv1.TokenError_TOKEN_ERROR_UNAUTHORIZED
+	}
+	return nil
+}
+
+func (a *App) isAdminSession(ctx httpx.Context) bool {
+	return a.requireAdmin(ctx) == nil
+}
+
+func (a *App) cookie(ctx httpx.Context, name, value, path string, maxAge int) *http.Cookie {
+	secure := strings.HasPrefix(a.conf.PublicBaseURL, "https://")
+	if native, ok := httpx.AsNativeContext[*stdx.Native](ctx); ok {
+		secure = secure || native.Request().TLS != nil
+	}
+	return &http.Cookie{
+		Name: name, Value: value, Path: path, MaxAge: maxAge,
+		Secure: secure, HttpOnly: true, SameSite: http.SameSiteLaxMode,
+	}
+}
+
+func (a *App) authenticate(next httpx.Handler) httpx.Handler {
+	return func(ctx httpx.Context) error {
+		if !strings.HasPrefix(ctx.FullPath(), "/v1/") {
+			return next(ctx)
+		}
+		noStore(ctx)
+		actor, err := a.apiActor(ctx)
+		if err != nil {
+			return err
+		}
+		ctx.SetContext(biz.WithUploadActor(ctx.Context(), actor))
+		return next(ctx)
+	}
+}
+
+func (a *App) apiActor(ctx httpx.Context) (biz.UploadActor, error) {
+	authorization := ctx.Header("Authorization")
+	if authorization == "" {
+		if err := sameOrigin(ctx); err != nil {
+			return biz.UploadActor{}, err
+		}
+		return biz.UploadActor{Admin: true}, a.requireAdmin(ctx)
+	}
+	scheme, secret, ok := strings.Cut(authorization, " ")
+	if !ok || !strings.EqualFold(scheme, "Bearer") || len(secret) != 40 || strings.ContainsAny(secret, " \t") {
+		return biz.UploadActor{}, distributionv1.TokenError_TOKEN_ERROR_UNAUTHORIZED
+	}
+	row, err := a.uc.Authenticate(ctx.Context(), secret)
+	if errors.Is(err, biz.ErrInvalidParameter) {
+		return biz.UploadActor{}, distributionv1.TokenError_TOKEN_ERROR_UNAUTHORIZED
+	}
+	if err != nil {
+		return biz.UploadActor{}, err
+	}
+	route := ctx.FullPath()
+	if ctx.Method() != http.MethodPost || (route != "/v1/builds/uploads" && route != "/v1/builds/uploads/:upload_id/finalize") {
+		return biz.UploadActor{}, distributionv1.TokenError_TOKEN_ERROR_FORBIDDEN
+	}
+	return biz.UploadActor{TokenID: row.ID, ProjectID: row.ProjectID}, nil
+}

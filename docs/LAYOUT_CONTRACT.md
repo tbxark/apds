@@ -24,8 +24,8 @@ placeholder directories.
 - Wire output and any other generated artifact: generated code.
 
 Proto is the API source of truth. Constructor or provider changes must be
-followed by Wire generation. This layout has no persistence layer, so no schema
-generation step applies. Make targets are the public development workflow and
+followed by Wire generation. APDS adds Ent to the simple layout. Run
+`make gen/db` after editing the schema. Make targets are the public development workflow and
 must not silently point at missing scripts.
 
 ## Ownership Model

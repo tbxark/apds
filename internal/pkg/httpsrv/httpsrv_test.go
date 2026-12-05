@@ -17,7 +17,7 @@ import (
 	"github.com/go-sphere/sphere/server/httpz"
 	"github.com/go-sphere/sphere/server/middleware/requestid"
 	"github.com/go-sphere/sphere/storage/storageerr"
-	apiv1 "github.com/tbxark/apds/api/api/v1"
+	distributionv1 "github.com/tbxark/apds/api/distribution/v1"
 	"github.com/tbxark/apds/internal/pkg/httpsrv"
 )
 
@@ -57,8 +57,7 @@ func serveError(t *testing.T, err error) (int, httpz.ErrorResponse) {
 
 func validationError(t *testing.T) error {
 	t.Helper()
-	// name has min_len 1, so the empty request yields one violation.
-	err := protovalidate.Validate(&apiv1.GreetRequest{Name: ""})
+	err := protovalidate.Validate(&distributionv1.CreateBuildUploadRequest{})
 	if _, ok := errors.AsType[*protovalidate.ValidationError](err); !ok {
 		t.Fatalf("protovalidate.Validate() = %v, want a *ValidationError", err)
 	}
@@ -68,7 +67,7 @@ func validationError(t *testing.T) error {
 func TestErrorParserRendersValidationErrorAsBadRequest(t *testing.T) {
 	for name, err := range map[string]error{
 		"direct":  validationError(t),
-		"wrapped": fmt.Errorf("bind greet: %w", validationError(t)),
+		"wrapped": fmt.Errorf("bind create upload: %w", validationError(t)),
 	} {
 		t.Run(name, func(t *testing.T) {
 			status, body := serveError(t, err)
@@ -121,10 +120,10 @@ func TestErrorParserFallsBackToParseError(t *testing.T) {
 		},
 		{
 			name:        "generated proto error enum",
-			err:         apiv1.GreetError_GREET_ERROR_NAME_TOO_LONG,
+			err:         distributionv1.BuildError_BUILD_ERROR_INVALID_FILE_TYPE,
 			wantStatus:  http.StatusBadRequest,
-			wantCode:    1000,
-			wantMessage: "Name exceeds maximum length",
+			wantCode:    1003,
+			wantMessage: "Only .ipa and .apk files are accepted",
 		},
 		{
 			// A plain error carries no status or message: it must become a 500

@@ -1,3 +1,3 @@
-# Contributing to Sphere
+# Contributing to APDS
 
-Thank you for your interest in contributing to Sphere! Please feel free to open an issue or submit a pull request.
+See the [README](README.md) for local setup. Run `make check` and `make web/lint` before opening a pull request. Include the behavior change, verification results, and screenshots for console changes.

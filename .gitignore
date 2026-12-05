@@ -162,7 +162,14 @@ fabric.properties
 /build/
 /var/
 /api/
+/internal/pkg/database/ent/
 /config.json
 /config_gen.json
 go.work.sum
 /code_review
+/.agents/skills
+/.claude/skills
+/.grok/skills
+/.zcode/skills
+skills-lock.json
+/.commandcode/taste

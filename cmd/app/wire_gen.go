@@ -8,17 +8,40 @@ package main
 
 import (
 	"github.com/go-sphere/sphere/core/boot"
+	"github.com/tbxark/apds/internal/biz/distribution"
 	"github.com/tbxark/apds/internal/config"
-	api2 "github.com/tbxark/apds/internal/server/api"
-	"github.com/tbxark/apds/internal/service/api"
+	"github.com/tbxark/apds/internal/pkg/database"
+	"github.com/tbxark/apds/internal/pkg/installpage"
+	"github.com/tbxark/apds/internal/server/api"
+	"github.com/tbxark/apds/internal/server/mount"
+	distribution2 "github.com/tbxark/apds/internal/service/distribution"
 )
 
 // Injectors from wire.go:
 
 func NewApplication(conf *config.Config) (*boot.Application, error) {
 	apiConfig := conf.API
-	service := api.NewService()
-	web := api2.NewWebServer(apiConfig, service)
+	configDistribution := conf.Distribution
+	handle, err := database.Open(configDistribution)
+	if err != nil {
+		return nil, err
+	}
+	artifactStore, err := distribution.NewStore(configDistribution, handle)
+	if err != nil {
+		return nil, err
+	}
+	fileServer, err := distribution.NewFileServer(configDistribution, artifactStore)
+	if err != nil {
+		return nil, err
+	}
+	usecase := distribution.NewUsecase(handle, artifactStore, fileServer, configDistribution)
+	service := distribution2.NewService(usecase, configDistribution)
+	renderer := installpage.New(configDistribution)
+	lifecycle, err := mount.NewLifecycle(service, usecase, fileServer, handle, renderer, configDistribution, apiConfig)
+	if err != nil {
+		return nil, err
+	}
+	web := api.NewWebServer(apiConfig, lifecycle)
 	application := newApplication(web)
 	return application, nil
 }

@@ -11,9 +11,9 @@ import (
 	"testing"
 	"time"
 
-	apiv1 "github.com/tbxark/apds/api/api/v1"
+	"github.com/go-sphere/httpx"
+	"github.com/go-sphere/sphere/server/httpz"
 	"github.com/tbxark/apds/internal/pkg/httpsrv"
-	service "github.com/tbxark/apds/internal/service/api"
 )
 
 // startTestWeb assembles and starts the server exactly as the app does —
@@ -32,7 +32,19 @@ func startTestWeb(t *testing.T) string {
 		t.Fatal(err)
 	}
 
-	web := NewWebServer(Config{HTTP: HTTPConfig{Address: address}}, service.NewService())
+	web := NewWebServer(Config{HTTP: HTTPConfig{Address: address}}, Lifecycle{
+		Start: func(engine httpx.Engine) {
+			engine.Group("/").POST("/echo", httpz.WithJson(func(ctx httpx.Context) (string, error) {
+				var body struct {
+					Name string `json:"name"`
+				}
+				if err := ctx.BindJSON(&body); err != nil {
+					return "", err
+				}
+				return body.Name, nil
+			}))
+		},
+	})
 	startErr := make(chan error, 1)
 	go func() { startErr <- web.Start(context.Background()) }()
 	t.Cleanup(func() {
@@ -99,94 +111,23 @@ func do(t *testing.T, baseURL, method, path, body string) (int, envelope) {
 	return resp.StatusCode, env
 }
 
-// TestDeclaredRoutesAreMounted pins that every endpoint the generated code
-// declares is reachable on the assembled server: an unregistered route would
-// answer 404 or 405 rather than reach the handler.
-func TestDeclaredRoutesAreMounted(t *testing.T) {
+func TestRouteContract(t *testing.T) {
 	baseURL := startTestWeb(t)
-	for _, endpoint := range apiv1.EndpointsGreetService {
-		method, path := endpoint[1], endpoint[2]
-		status, _ := do(t, baseURL, method, path, `{}`)
-		if status == http.StatusNotFound || status == http.StatusMethodNotAllowed {
-			t.Errorf("%s %s (%s) status = %d, want the route to be mounted", method, path, endpoint[0], status)
-		}
+	if status, env := do(t, baseURL, http.MethodPost, "/echo", `{"name":"Ada"}`); status != http.StatusOK || !env.Success || string(env.Data) != `"Ada"` {
+		t.Fatalf("echo status = %d, response = %+v", status, env)
 	}
-}
-
-func TestGreetRouteContract(t *testing.T) {
-	baseURL := startTestWeb(t)
-
-	t.Run("valid request", func(t *testing.T) {
-		status, env := do(t, baseURL, http.MethodPost, "/v1/greet?title=Dr", `{"name":"Ada"}`)
-		if status != http.StatusOK || !env.Success {
-			t.Fatalf("status = %d success = %v, want 200 true; message=%q", status, env.Success, env.Message)
-		}
-		var data apiv1.GreetResponse
-		if err := json.Unmarshal(env.Data, &data); err != nil {
-			t.Fatalf("decode data: %v", err)
-		}
-		if got, want := data.Message, "Hello Dr Ada!"; got != want {
-			t.Errorf("message = %q, want %q", got, want)
-		}
-	})
-
-	t.Run("valid request without title", func(t *testing.T) {
-		for _, target := range []string{"/v1/greet", "/v1/greet?title=%20%20"} {
-			status, env := do(t, baseURL, http.MethodPost, target, `{"name":"Ada"}`)
-			if status != http.StatusOK || !env.Success {
-				t.Fatalf("%s: status = %d success = %v, want 200 true; message=%q", target, status, env.Success, env.Message)
-			}
-			var data apiv1.GreetResponse
-			if err := json.Unmarshal(env.Data, &data); err != nil {
-				t.Fatalf("decode data: %v", err)
-			}
-			if got, want := data.Message, "Hello Ada!"; got != want {
-				t.Errorf("%s: message = %q, want %q", target, got, want)
-			}
-		}
-	})
-
-	t.Run("valid request with padded title", func(t *testing.T) {
-		status, env := do(t, baseURL, http.MethodPost, "/v1/greet?title=%20Dr%20", `{"name":"Ada"}`)
-		if status != http.StatusOK || !env.Success {
-			t.Fatalf("status = %d success = %v, want 200 true; message=%q", status, env.Success, env.Message)
-		}
-		var data apiv1.GreetResponse
-		if err := json.Unmarshal(env.Data, &data); err != nil {
-			t.Fatalf("decode data: %v", err)
-		}
-		if got, want := data.Message, "Hello Dr Ada!"; got != want {
-			t.Errorf("message = %q, want %q", got, want)
-		}
-	})
-
-	t.Run("validation failure is a 400 with the violation", func(t *testing.T) {
-		status, env := do(t, baseURL, http.MethodPost, "/v1/greet", `{"name":""}`)
-		if status != http.StatusBadRequest || env.Success {
-			t.Fatalf("status = %d success = %v, want 400 false", status, env.Success)
-		}
-		if !strings.Contains(env.Message, "at least 1") {
-			t.Errorf("message = %q, want the min_len violation", env.Message)
-		}
-	})
-
-	t.Run("wrong method is a JSON 405", func(t *testing.T) {
-		if status, _ := do(t, baseURL, http.MethodGet, "/v1/greet", ""); status != http.StatusMethodNotAllowed {
-			t.Fatalf("status = %d, want 405", status)
-		}
-	})
-
-	t.Run("unknown path is a JSON 404", func(t *testing.T) {
-		if status, _ := do(t, baseURL, http.MethodPost, "/v1/missing", `{}`); status != http.StatusNotFound {
-			t.Fatalf("status = %d, want 404", status)
-		}
-	})
+	if status, _ := do(t, baseURL, http.MethodGet, "/echo", ""); status != http.StatusMethodNotAllowed {
+		t.Fatalf("status = %d, want 405", status)
+	}
+	if status, _ := do(t, baseURL, http.MethodPost, "/missing", `{}`); status != http.StatusNotFound {
+		t.Fatalf("status = %d, want 404", status)
+	}
 }
 
 func TestOversizedBodyIsRejectedWith413(t *testing.T) {
 	baseURL := startTestWeb(t)
 	body := `{"name":"` + strings.Repeat("a", int(httpsrv.DefaultMaxBodyBytes)) + `"}`
-	req, err := http.NewRequest(http.MethodPost, baseURL+"/v1/greet", strings.NewReader(body))
+	req, err := http.NewRequest(http.MethodPost, baseURL+"/echo", strings.NewReader(body))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -200,7 +141,7 @@ func TestOversizedBodyIsRejectedWith413(t *testing.T) {
 	defer transport.CloseIdleConnections()
 	resp, err := (&http.Client{Timeout: 2 * time.Second, Transport: transport}).Do(req)
 	if err != nil {
-		t.Fatalf("POST /v1/greet: %v", err)
+		t.Fatalf("POST /echo: %v", err)
 	}
 	defer func() { _ = resp.Body.Close() }()
 	raw, err := io.ReadAll(resp.Body)
