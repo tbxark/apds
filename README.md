@@ -31,6 +31,12 @@ From the project page, administrators can upload packages (with live progress an
 
 Each published version has its own installation link (`/get/<upload_id>`), and each project also provides a stable latest-version link (`/p/<slug>`) with collapsible version history. Extracted app icons are served at `/icons/<upload_id>` under the same project access rules. Every link uses the project's current download policy. A correct password unlocks that project in the browser for 30 minutes. Changing the password or switching between public and password-protected downloads invalidates existing unlocks and any temporary download links. The server also checks authorization on the iOS manifest, icon, and package file routes.
 
+## Find an iPhone UDID
+
+Open `/udid` in Safari on the iPhone, or scan the QR code on that page from a computer. The same tool is linked from iOS installation pages when `distribution.public_base_url` uses HTTPS. No account is required. Download the unsigned profile only if you trust the site, then open Settings → Profile Downloaded and install it within 8 minutes. Copy the UDID in Safari before leaving the result page.
+
+APDS requests only the UDID. It checks the CMS signature and a single-use challenge, without authenticating the signer against an Apple trust chain. Use the result for display only. APDS keeps it in memory until the first view or for 5 minutes, whichever comes first. Restarting the server invalidates pending lookups. Keep callback bodies and `/udid/result/` tokens out of reverse proxy logs.
+
 ## CLI
 
 Obtain a project upload token from the administrator. Set `APDS_SERVER` and `APDS_TOKEN`, or pass `--server` and `--token-file` before the command.
@@ -49,7 +55,7 @@ Run `make build` for a server with the console embedded and a separate CLI binar
 
 To deploy to a Linux host over SSH as a systemd user service, copy `.env.example` to `.env`, fill in the host and public URL, and run `make deploy`. The first deploy also needs `APDS_ADMIN_PASSWORD` to write the remote `config.json`; later deploys keep that file and roll back automatically if the health check fails.
 
-Serve the administrator console and its API on the same HTTPS origin. Forward `/auth`, `/v1`, `/get`, `/p`, `/icons`, `/files`, and `/uploads` to APDS. Configure `distribution.public_base_url` and `distribution.fileserver.get_base` with HTTPS URLs reachable from the installing devices. Set `distribution.fileserver.put_base` to the upload URL reachable from the console and CLI. The proxy must allow bodies up to the configured upload limit. Configure it to omit query strings on `/get`, `/p`, `/icons`, and `/files` and to preserve APDS's `Cache-Control` headers. Use packages signed for the intended devices.
+Serve the administrator console and its API on the same HTTPS origin. Forward `/auth`, `/v1`, `/get`, `/p`, `/udid`, `/icons`, `/files`, and `/uploads` to APDS. Configure `distribution.public_base_url` and `distribution.fileserver.get_base` with HTTPS URLs reachable from the installing devices. Set `distribution.fileserver.put_base` to the upload URL reachable from the console and CLI. The proxy must allow bodies up to the configured upload limit. Configure it to omit query strings on `/get`, `/p`, `/icons`, and `/files` and to preserve APDS's `Cache-Control` headers. Use packages signed for the intended devices.
 
 The project-based model starts with a fresh database. If you have a pre-project development database, configure a new `distribution.database.path` and `distribution.storage.root_dir` for this version.
 

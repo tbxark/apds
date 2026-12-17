@@ -49,7 +49,7 @@ INTERNAL_TOOLS  ?= $(GO) run -tags spheretools
 	gen/wire gen/conf gen/deps gen/db gen/proto gen/all \
 	build/docker build/multi-docker deploy \
 	run run/race deps-update tidy test lint fmt check \
-	install install/codegen init help
+	install install/codegen install/apds init help
 
 # ---------- Build Tools ----------
 build: web/build ## Build binaries for the current architecture with the web console embedded
@@ -196,6 +196,9 @@ install/codegen: ## Install the tools required to generate server code
 	$(GO_INSTALL) github.com/go-sphere/protoc-gen-sphere@$(PROTOC_GEN_SPHERE_VERSION)
 	$(GO_INSTALL) github.com/go-sphere/protoc-gen-sphere-errors@$(PROTOC_GEN_SPHERE_ERRORS_VERSION)
 	$(GO_INSTALL) github.com/go-sphere/protoc-gen-sphere-binding@$(PROTOC_GEN_SPHERE_BINDING_VERSION)
+
+install/apds: ## Install the apds CLI into GOBIN (or GOPATH/bin)
+	CGO_ENABLED=0 $(GO_INSTALL) -trimpath -ldflags "$(LD_FLAGS)" ./cmd/apds
 
 # The baseline is recorded last: generated code embeds the module path, which
 # differs in a project scaffolded from this layout.

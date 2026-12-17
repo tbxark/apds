@@ -19,6 +19,8 @@ import (
 
 // Renderer builds the public install pages, password gate, and iOS manifest.
 type Renderer struct {
+	udidURL  string
+	udid     *template.Template
 	title    string
 	logoURL  string
 	page     *template.Template
@@ -29,6 +31,8 @@ type Renderer struct {
 
 func New(conf config.Distribution) *Renderer {
 	return &Renderer{
+		udidURL:  conf.UDIDURL(),
+		udid:     template.Must(template.New("udid").Parse(udidTemplate)),
 		title:    conf.InstallPage.Title,
 		logoURL:  conf.InstallPage.LogoURL,
 		page:     template.Must(template.New("page").Parse(pageTemplate)),
@@ -77,6 +81,7 @@ type i18nCopy struct {
 	InAppBannerTitle string
 	InAppBannerDesc  string
 	IOSTip           string
+	UDIDLabel        string
 	AndroidTip       string
 	LatestLinkLabel  string
 	UnlockTitle      string
@@ -93,6 +98,7 @@ func copyForLang(lang string) i18nCopy {
 		return i18nCopy{
 			LangAttr:         "zh-CN",
 			InstallBtn:       "立即安装",
+			UDIDLabel:        "获取我的 UDID",
 			VersionLabel:     "版本",
 			BuildLabel:       "构建号",
 			SizeLabel:        "大小",
@@ -121,6 +127,7 @@ func copyForLang(lang string) i18nCopy {
 	return i18nCopy{
 		LangAttr:         "en",
 		InstallBtn:       "Install App",
+		UDIDLabel:        "Get my UDID",
 		VersionLabel:     "Version",
 		BuildLabel:       "Build",
 		SizeLabel:        "Size",
@@ -155,6 +162,7 @@ type pageData struct {
 	BundleID     string
 	Platform     string
 	IsIOS        bool
+	UDIDURL      string
 	Version      string
 	BuildNumber  string
 	Size         string
@@ -193,6 +201,7 @@ func (r *Renderer) Render(opts RenderOptions) ([]byte, error) {
 		BundleID:     row.BundleID,
 		Platform:     platform,
 		IsIOS:        isIOS,
+		UDIDURL:      r.udidURL,
 		Version:      row.BundleVersion,
 		BuildNumber:  row.BuildNumber,
 		Size:         humanSize(row.FileSize),
@@ -311,16 +320,16 @@ func humanSize(size int64) string {
 const sharedCSS = `
 :root {
   color-scheme: light dark;
-  --bg: #f6f7f8;
+  --bg: #f5f7f9;
   --surface: #ffffff;
-  --surface-muted: #f4f4f5;
-  --border: #e4e4e7;
-  --text: #09090b;
-  --text-muted: #71717a;
-  --accent: #18181b;
-  --accent-fg: #fafafa;
-  --badge-bg: #f4f4f5;
-  --badge-text: #27272a;
+  --surface-muted: #eff3f5;
+  --border: #dfe5e9;
+  --text: #182127;
+  --text-muted: #586670;
+  --accent: #087666;
+  --accent-fg: #fff;
+  --badge-bg: #e1f4ef;
+  --badge-text: #096858;
   --danger-bg: #fef2f2;
   --danger-border: #fecaca;
   --danger-text: #b91c1c;
@@ -331,16 +340,16 @@ const sharedCSS = `
 }
 @media (prefers-color-scheme: dark) {
   :root {
-    --bg: #09090b;
-    --surface: #111113;
-    --surface-muted: #18181b;
-    --border: #27272a;
-    --text: #fafafa;
-    --text-muted: #a1a1aa;
-    --accent: #fafafa;
-    --accent-fg: #09090b;
-    --badge-bg: #27272a;
-    --badge-text: #e4e4e7;
+    --bg: #101316;
+    --surface: #191d21;
+    --surface-muted: #242a30;
+    --border: #30373d;
+    --text: #eff3f5;
+    --text-muted: #a5b0ba;
+    --accent: #63dfbf;
+    --accent-fg: #092e29;
+    --badge-bg: #193a35;
+    --badge-text: #7de9cc;
     --danger-bg: rgba(127,29,29,.25);
     --danger-border: rgba(248,113,113,.35);
     --danger-text: #fca5a5;
@@ -365,12 +374,12 @@ body {
   align-items: center;
   justify-content: center;
 }
-.shell { width: 100%; max-width: 460px; display: grid; gap: 14px; }
+.shell { width: 100%; max-width: 480px; display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; overflow-wrap: anywhere; }
 .card {
   background: var(--surface);
   border: 1px solid var(--border);
   border-radius: 16px;
-  padding: 24px;
+  padding: clamp(16px, 5vw, 24px);
   box-shadow: var(--shadow);
 }
 .header { display: flex; align-items: center; gap: 16px; }
@@ -432,6 +441,17 @@ a.install:active, button.primary:active { transform: scale(0.99); }
   background: #fff; padding: 6px; border-radius: 10px; border: 1px solid var(--border);
 }
 .qr-box svg { width: 100%; height: 100%; display: block; }
+@media (min-width: 800px) {
+  .shell:has(.qr-card) {
+    max-width: 800px;
+    grid-template-columns: minmax(0, 1fr) 272px;
+    align-items: start;
+    gap: 20px;
+  }
+  .shell:has(.qr-card) > :is(.banner-warn, .history, .tip, .footer-brand) { grid-column: 1 / -1; }
+  .qr-card { flex-direction: column; padding: 24px; text-align: center; }
+  .qr-box { width: 204px; height: 204px; padding: 10px; }
+}
 .qr-text h2 { margin: 0 0 4px; font-size: 0.92rem; font-weight: 600; }
 .qr-text p { margin: 0; font-size: 0.8rem; color: var(--text-muted); }
 .banner-warn {
@@ -465,18 +485,18 @@ details.history[open] summary::after { transform: rotate(180deg); }
   border: 1px solid var(--border); background: var(--surface-muted);
 }
 .history-link:hover { opacity: .85; }
-.tip { font-size: 0.78rem; color: var(--text-muted); text-align: center; padding: 0 8px; }
+.tip { margin: 0; font-size: 0.78rem; color: var(--text-muted); text-align: center; padding: 0 8px; }
 .footer-brand {
-  display: flex; align-items: center; justify-content: center; gap: 10px;
+  flex-wrap: wrap; display: flex; align-items: center; justify-content: center; gap: 10px;
   font-size: 0.76rem; color: var(--text-muted); margin-top: 4px;
 }
-.footer-brand img { max-height: 22px; border-radius: 4px; }
+.footer-brand img { max-width: 100%; max-height: 22px; border-radius: 4px; }
 .footer-brand a { color: inherit; text-decoration: underline; text-underline-offset: 3px; }
 label.field-label { display: block; font-size: 0.85rem; font-weight: 600; margin: 18px 0 8px; }
 input.field-input {
   width: 100%; padding: 11px 13px; border-radius: 10px;
   border: 1px solid var(--border); background: var(--surface-muted); color: var(--text);
-  font: inherit; font-size: 0.95rem;
+  font: inherit; font-size: 1rem;
 }
 input.field-input:focus { outline: 2px solid var(--accent); outline-offset: 1px; }
 .alert-error {
@@ -542,6 +562,11 @@ const pageTemplate = `<!doctype html>
     </div>
 
     <a class="install" href="{{.Install}}">{{.Copy.InstallBtn}}</a>
+    {{if and .IsIOS .UDIDURL}}
+    <div style="text-align:center;margin-top:14px">
+      <a href="{{.UDIDURL}}" style="font-size:0.88rem;color:var(--accent)">{{.Copy.UDIDLabel}}</a>
+    </div>
+    {{end}}
 
     {{if .ReleaseNotes}}
     <div class="notes">

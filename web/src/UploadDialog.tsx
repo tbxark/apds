@@ -1,11 +1,12 @@
+import { useTranslation } from 'react-i18next'
 import { useRef, useState } from 'react'
 import type { FormEvent } from 'react'
-import { ArrowUpRight, CheckCircle2, FileArchive, Loader2, Upload, X } from 'lucide-react'
+import { FileArchive, Loader2, Upload, X } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { DialogFooter } from '@/components/ui/dialog'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
+import { Select, SelectContent, SelectGroup, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { Textarea } from '@/components/ui/textarea'
 import { cn } from '@/lib/utils'
 import type { Api, Distributionv1Build } from './api/swagger/Api'
@@ -13,7 +14,8 @@ import {
   errorMessage, fileSize, formatVersion, platforms, uploadFileWithProgress, uploadTarget,
 } from './console'
 import type { Project, UploadProgress } from './console'
-import { CopyField, ErrorAlert, Modal, ProjectIdentity, QRCodeBox } from './ui'
+import { ErrorAlert, Modal, ProjectIdentity, UploadStatus } from './ui'
+import { ShareLinks } from './ShareLinks'
 
 interface PublishedResult {
   installUrl: string
@@ -27,6 +29,7 @@ export default function UploadDialog({ client, projects, initialProject, close, 
   close: () => void
   onUploaded?: (project: Project) => void
 }) {
+  const { t } = useTranslation()
   const [id, setID] = useState(initialProject?.id ?? (projects.length === 1 ? projects[0].id : ''))
   const [stage, setStage] = useState('')
   const [published, setPublished] = useState<PublishedResult>()
@@ -34,7 +37,7 @@ export default function UploadDialog({ client, projects, initialProject, close, 
   const context = published ? project : initialProject
 
   return (
-    <Modal title={published ? '构建已发布' : '上传构建'} close={close} busy={!!stage}>
+    <Modal title={published ? t('upload.publishedTitle') : t('upload.title')} close={close} busy={!!stage}>
       {context ? (
         <div className="rounded-lg border bg-muted/45 p-3">
           <ProjectIdentity project={context} />
@@ -42,39 +45,28 @@ export default function UploadDialog({ client, projects, initialProject, close, 
       ) : null}
       {!initialProject && !published ? (
         <div className="grid gap-2">
-          <Label htmlFor="upload-project">目标项目</Label>
+          <Label htmlFor="upload-project">{t('upload.targetProject')}</Label>
           <Select value={id} disabled={!!stage} onValueChange={setID}>
-            <SelectTrigger id="upload-project" className="w-full"><SelectValue placeholder="选择一个项目" /></SelectTrigger>
+            <SelectTrigger id="upload-project" className="w-full"><SelectValue placeholder={t('upload.selectProject')} /></SelectTrigger>
             <SelectContent>
-              {projects.map(item => (
-                <SelectItem key={item.id} value={item.id}>
-                  <span className="truncate">{item.name} · {item.bundle_id} · {item.platform === platforms.ios ? 'iOS' : 'Android'}</span>
-                </SelectItem>
-              ))}
+              <SelectGroup>
+                {projects.map(item => (
+                  <SelectItem key={item.id} value={item.id}>
+                    <span className="truncate">{item.name} · {item.bundle_id} · {item.platform === platforms.ios ? 'iOS' : 'Android'}</span>
+                  </SelectItem>
+                ))}
+              </SelectGroup>
             </SelectContent>
           </Select>
         </div>
       ) : null}
       {published && project ? (
-        <div className="grid gap-4">
-          <div className="flex flex-col items-center gap-3 rounded-xl border bg-muted/35 p-4 text-center">
-            <QRCodeBox value={published.installUrl} size={160} />
-            <div className="space-y-0.5">
-              <p className="flex items-center justify-center gap-1.5 text-sm font-medium">
-                <CheckCircle2 className="size-4 text-emerald-600 dark:text-emerald-400" />
-                {published.build?.app_title || project.name} {formatVersion(published.build?.bundle_version, published.build?.build_number)}
-              </p>
-              <p className="text-xs text-muted-foreground">使用手机扫码或复制下方链接分享安装</p>
-            </div>
-          </div>
-          <CopyField label="安装链接" value={published.installUrl} />
-          <DialogFooter>
-            <Button asChild variant="outline">
-              <a href={published.installUrl} target="_blank" rel="noreferrer">打开安装页<ArrowUpRight /></a>
-            </Button>
-            <Button type="button" onClick={close}>完成</Button>
-          </DialogFooter>
-        </div>
+        <ShareLinks
+          buildUrl={published.installUrl}
+          passwordProtected={project.password_protected}
+          publishedTitle={`${published.build?.app_title || project.name} ${formatVersion(published.build?.bundle_version, published.build?.build_number)}`}
+          close={close}
+        />
       ) : project ? (
         <UploadForm
           key={project.id}
@@ -101,6 +93,7 @@ function UploadForm({ project, client, stage, setStage, close, complete }: {
   close: () => void
   complete: (result: PublishedResult) => void
 }) {
+  const { t } = useTranslation()
   const [file, setFile] = useState<File>()
   const [notes, setNotes] = useState('')
   const [dragging, setDragging] = useState(false)
@@ -125,41 +118,41 @@ function UploadForm({ project, client, stage, setStage, close, complete }: {
     setError('')
     setProgress(undefined)
     if (!file.name.toLowerCase().endsWith(extension) || !file.size) {
-      setError(`请选择非空的 ${extension} 文件。`)
+      setError(t('upload.chooseNonEmpty', { ext: extension }))
       return
     }
     const controller = new AbortController()
     abortRef.current = controller
     try {
-      setStage('正在申请上传授权…')
+      setStage(t('upload.stage.grant'))
       const grant = (await client.v1.buildsUploadsCreate(
         { file_name: file.name, project_id: project.id },
         { signal: controller.signal },
       )).data.data
       if (!grant?.upload_url || !grant.upload_id || grant.upload_method !== 'PUT') {
-        throw new Error('服务器未返回上传授权。')
+        throw new Error(t('upload.noGrant'))
       }
       if (grant.max_bytes && file.size > grant.max_bytes) {
-        throw new Error(`安装包超过 ${fileSize(grant.max_bytes)} 上限。`)
+        throw new Error(t('upload.tooLarge', { size: fileSize(grant.max_bytes) }))
       }
       const target = uploadTarget(grant.upload_url)
-      setStage('正在上传安装包…')
+      setStage(t('upload.stage.uploading'))
       setProgress({ loaded: 0, total: file.size, percent: 0, bytesPerSecond: 0 })
       const sent = await uploadFileWithProgress(target.url, file, setProgress, controller.signal)
       if (sent.key !== `builds/${grant.upload_id}/app${extension}`) {
-        throw new Error('服务器未确认已接收安装包。')
+        throw new Error(t('upload.notConfirmed'))
       }
-      setStage('正在解析包体与发布…')
+      setStage(t('upload.stage.finalizing'))
       const finalized = (await client.v1.buildsUploadsFinalizeCreate(
         grant.upload_id,
         { release_notes: notes.trim() },
         { signal: controller.signal },
       )).data.data
-      if (!finalized?.install_url) throw new Error('服务器未返回安装链接。')
+      if (!finalized?.install_url) throw new Error(t('upload.noInstallUrl'))
       complete({ installUrl: finalized.install_url, build: finalized.build })
     } catch (err) {
       if (err instanceof DOMException && err.name === 'AbortError') {
-        setError('上传已取消。')
+        setError(t('upload.cancelledNotice'))
       } else {
         setError(errorMessage(err))
       }
@@ -184,7 +177,7 @@ function UploadForm({ project, client, stage, setStage, close, complete }: {
         <Input
           type="file"
           className="absolute inset-0 h-full cursor-pointer opacity-0"
-          aria-label="选择安装包"
+          aria-label={t('upload.chooseAria')}
           accept={extension}
           disabled={!!stage}
           onChange={event => selectFile(event.target.files?.[0])}
@@ -192,14 +185,14 @@ function UploadForm({ project, client, stage, setStage, close, complete }: {
         <span className="grid size-10 place-items-center rounded-xl border bg-background shadow-2xs" aria-hidden="true">
           {file ? <FileArchive className="size-4" /> : <Upload className="size-4" />}
         </span>
-        <span className="max-w-full font-medium wrap-anywhere">{file?.name ?? '点击选择或拖拽安装包到此处'}</span>
+        <span className="max-w-full font-medium wrap-anywhere">{file?.name ?? t('upload.dropPrompt')}</span>
         <span className="text-xs font-normal text-muted-foreground">
-          {file ? fileSize(file.size) : `仅支持 ${extension} 安装包`}
+          {file ? fileSize(file.size) : t('upload.onlyExt', { ext: extension })}
         </span>
       </Label>
 
       <div className="grid gap-2">
-        <Label htmlFor="upload-release-notes">更新日志 <span className="font-normal text-muted-foreground">（可选）</span></Label>
+        <Label htmlFor="upload-release-notes">{t('upload.releaseNotes')} <span className="font-normal text-muted-foreground">{t('common.optional')}</span></Label>
         <Textarea
           id="upload-release-notes"
           value={notes}
@@ -207,44 +200,23 @@ function UploadForm({ project, client, stage, setStage, close, complete }: {
           disabled={!!stage}
           maxLength={4000}
           rows={3}
-          placeholder="记录本次构建的新特性、修复内容或测试注意点…"
+          placeholder={t('upload.notesPlaceholder')}
         />
       </div>
 
-      {stage ? (
-        <div className="space-y-2 rounded-lg border bg-muted/35 p-3" role="status">
-          <div className="flex items-center justify-between gap-2 text-xs">
-            <span className="flex items-center gap-1.5 font-medium">
-              <Loader2 className="size-3.5 motion-safe:animate-spin" />
-              {stage}
-            </span>
-            {progress ? (
-              <span className="font-mono text-muted-foreground tabular-nums">
-                {progress.percent}% · {fileSize(progress.loaded)} / {fileSize(progress.total)}
-                {progress.bytesPerSecond > 0 ? ` (${fileSize(progress.bytesPerSecond)}/s)` : ''}
-              </span>
-            ) : null}
-          </div>
-          <div className="h-1.5 w-full overflow-hidden rounded-full bg-muted">
-            <div
-              className="h-full rounded-full bg-primary transition-[width] duration-150"
-              style={{ width: `${progress ? progress.percent : 15}%` }}
-            />
-          </div>
-        </div>
-      ) : null}
+      {stage ? <UploadStatus stage={stage} progress={progress} /> : null}
 
       {error ? <ErrorAlert message={error} /> : null}
 
       <DialogFooter>
         {stage ? (
-          <Button variant="outline" type="button" onClick={cancelUpload}><X />取消上传</Button>
+          <Button variant="outline" type="button" onClick={cancelUpload}><X />{t('upload.cancelUpload')}</Button>
         ) : (
-          <Button variant="outline" type="button" onClick={close}>取消</Button>
+          <Button variant="outline" type="button" onClick={close}>{t('common.cancel')}</Button>
         )}
         <Button type="submit" disabled={!file || !!stage}>
           {stage ? <Loader2 className="motion-safe:animate-spin" /> : <Upload />}
-          {stage ? '处理中…' : '上传并发布'}
+          {stage ? t('upload.processing') : t('upload.submit')}
         </Button>
       </DialogFooter>
     </form>

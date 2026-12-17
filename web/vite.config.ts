@@ -11,6 +11,7 @@ export default defineConfig(({ mode, command, isPreview }) => {
     '/uploads': { target },
     '/icons': { target },
     '/get': { target },
+    '/udid': { target },
     '/p': { target },
     '/files': { target },
   }

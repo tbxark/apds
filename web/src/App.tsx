@@ -1,19 +1,32 @@
-import { useCallback, useEffect, useMemo, useState, useSyncExternalStore } from 'react'
+import i18next from 'i18next'
+import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useState, useSyncExternalStore } from 'react'
 import type { FormEvent } from 'react'
-import { FolderKanban, LogOut, Moon, Settings2, Sun } from 'lucide-react'
+import { LayoutDashboard, LogOut, Moon, Settings2, Sun } from 'lucide-react'
+import { useTranslation } from 'react-i18next'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardDescription, CardHeader } from '@/components/ui/card'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Api, HttpClient } from './api/swagger/Api'
-import type { Distributionv1GetSystemOverviewResponse } from './api/swagger/Api'
+import { useOverview } from './useRequest'
 import { authRequest, errorMessage, projectTab, useColorScheme } from './console'
 import type { Project, ProjectFilters } from './console'
-import ProjectDetail from './ProjectDetail'
-import ProjectGrid from './ProjectGrid'
-import SystemSettings from './SystemSettings'
 import { ToastProvider } from './toast'
-import { Brand, ErrorAlert, LoadingState } from './ui'
+import { Brand, ErrorAlert, LanguageSwitch, LoadingState } from './ui'
+
+const ProjectGrid = lazy(() => import('./ProjectGrid').catch(pageLoadFailed))
+const ProjectDetail = lazy(() => import('./ProjectDetail').catch(pageLoadFailed))
+const SystemSettings = lazy(() => import('./SystemSettings').catch(pageLoadFailed))
+
+function pageLoadFailed() {
+  // A deployment can replace the page chunk while the console is open.
+  return { default: PageLoadError }
+}
+
+function PageLoadError() {
+  const { t } = useTranslation()
+  return <ErrorAlert message={t('app.pageLoadFailed')} retry={() => window.location.reload()} />
+}
 
 function subscribeHash(notify: () => void) {
   window.addEventListener('hashchange', notify)
@@ -25,6 +38,7 @@ function readHash() {
 }
 
 export default function App() {
+  const { t } = useTranslation()
   const [signedIn, setSignedIn] = useState<boolean>()
   const [sessionError, setSessionError] = useState('')
   const client = useMemo(() => new Api(new HttpClient<never>({
@@ -51,7 +65,7 @@ export default function App() {
   if (signedIn === undefined) {
     return (
       <main className="grid min-h-dvh place-items-center bg-muted/40">
-        <LoadingState label="正在检查登录状态…" />
+        <LoadingState label={t('app.checkingSession')} />
       </main>
     )
   }
@@ -71,6 +85,7 @@ export default function App() {
 }
 
 function Login({ onLogin, initialError }: { onLogin: () => void; initialError: string }) {
+  const { t } = useTranslation()
   const [error, setError] = useState(initialError)
   const [busy, setBusy] = useState(false)
 
@@ -94,39 +109,38 @@ function Login({ onLogin, initialError }: { onLogin: () => void; initialError: s
   }
 
   return (
-    <main className="relative grid min-h-dvh place-items-center bg-background px-4 py-10">
-      <div className="pointer-events-none absolute inset-0 bg-[radial-gradient(circle_at_top,oklch(0.9_0_0/0.45),transparent_55%)] dark:bg-[radial-gradient(circle_at_top,oklch(0.3_0_0/0.25),transparent_55%)]" />
-      <Card className="relative w-full max-w-sm shadow-sm">
-        <CardHeader className="gap-3">
-          <Brand />
-          <div className="space-y-1">
-            <h1 className="text-xl font-semibold tracking-tight">登录分发控制台</h1>
-            <CardDescription>请使用部署时配置的管理员账号与密码。</CardDescription>
-          </div>
-        </CardHeader>
-        <CardContent>
-          <form className="grid gap-4" onSubmit={signIn}>
-            <div className="grid gap-2">
-              <Label htmlFor="sign-in-username">管理员账号</Label>
-              <Input id="sign-in-username" name="username" autoComplete="username" required autoFocus />
-            </div>
-            <div className="grid gap-2">
-              <Label htmlFor="sign-in-password">密码</Label>
-              <Input id="sign-in-password" name="password" type="password" autoComplete="current-password" required />
-            </div>
-            {error ? <ErrorAlert message={error} /> : null}
-            <Button type="submit" disabled={busy}>{busy ? '正在登录…' : '登录'}</Button>
-          </form>
-        </CardContent>
-      </Card>
+    <main className="relative grid min-h-dvh place-items-center px-4 py-16">
+      <div className="absolute top-4 right-4"><LanguageSwitch /></div>
+      <div className="flex w-full max-w-sm flex-col items-center gap-6">
+        <Brand />
+        <Card className="w-full sm:[--card-spacing:--spacing(7)]">
+          <CardHeader className="gap-2">
+            <h1 className="text-xl font-semibold tracking-tight">{t('auth.title')}</h1>
+            <CardDescription>{t('auth.description')}</CardDescription>
+          </CardHeader>
+          <CardContent>
+            <form className="grid gap-4" onSubmit={signIn}>
+              <div className="grid gap-2">
+                <Label htmlFor="sign-in-username">{t('auth.username')}</Label>
+                <Input id="sign-in-username" name="username" autoComplete="username" required autoFocus />
+              </div>
+              <div className="grid gap-2">
+                <Label htmlFor="sign-in-password">{t('auth.password')}</Label>
+                <Input id="sign-in-password" name="password" type="password" autoComplete="current-password" required />
+              </div>
+              {error ? <ErrorAlert message={error} /> : null}
+              <Button type="submit" disabled={busy}>{busy ? t('auth.signingIn') : t('auth.signIn')}</Button>
+            </form>
+          </CardContent>
+        </Card>
+      </div>
     </main>
   )
 }
 
 function Console({ client, signOut }: { client: Api<never>; signOut: () => Promise<void> }) {
+  const { t } = useTranslation()
   const [projects, setProjects] = useState<Project[]>()
-  const [overview, setOverview] = useState<Distributionv1GetSystemOverviewResponse>()
-  const [publicBaseUrl, setPublicBaseUrl] = useState<string>()
   const hash = useSyncExternalStore(subscribeHash, readHash)
   const match = /^#projects\/(\d+)(?:\/([^/]+))?$/.exec(hash)
   const isSettings = hash === '#settings'
@@ -138,31 +152,32 @@ function Console({ client, signOut }: { client: Api<never>; signOut: () => Promi
   const [leaving, setLeaving] = useState(false)
   const { resolved, toggle } = useColorScheme()
 
+  // Hash navigation keeps the previous document's scroll offset. Keep it only within a project.
+  useLayoutEffect(() => {
+    window.scrollTo(0, 0)
+  }, [current?.id, isSettings])
+
   const refreshAll = useCallback(() => {
+    setProjectError('')
     reload(value => value + 1)
   }, [])
 
-  useEffect(() => {
-    const controller = new AbortController()
-    Promise.all([
-      client.v1.projectsList({ signal: controller.signal }),
-      client.v1.systemOverviewList({ signal: controller.signal }).catch(() => null),
-    ]).then(([projectsRes, overviewRes]) => {
-      setProjects(projectsRes.data.data?.projects?.filter((project): project is Project => !!project.id) || [])
-      if (overviewRes?.data.data) setOverview(overviewRes.data.data)
-    }).catch((err: unknown) => {
-      if (!controller.signal.aborted) setProjectError(errorMessage(err))
-    })
-    return () => controller.abort()
-  }, [client, revision])
+  const overview = useOverview(client, revision, !isSettings && (!match || (!!projects && !current)))
 
   useEffect(() => {
+    if (isSettings) return
     const controller = new AbortController()
-    client.v1.systemSettingsList({ signal: controller.signal }).then(({ data }) => {
-      if (data.data?.public_base_url) setPublicBaseUrl(data.data.public_base_url)
-    }).catch(() => {})
+    const { signal } = controller
+    client.v1.projectsList({ signal }).then(({ data }) => {
+      if (signal.aborted) return
+      if (!data?.data) throw new Error(i18next.t('error.requestFailed'))
+      setProjectError('')
+      setProjects(data.data.projects?.filter((project): project is Project => !!project.id) ?? [])
+    }).catch((err: unknown) => {
+      if (!signal.aborted) setProjectError(errorMessage(err))
+    })
     return () => controller.abort()
-  }, [client])
+  }, [client, revision, isSettings])
 
   async function logout() {
     setLeaving(true)
@@ -177,29 +192,29 @@ function Console({ client, signOut }: { client: Api<never>; signOut: () => Promi
 
   return (
     <div className="min-h-dvh bg-background">
-      <header className="sticky top-0 z-30 border-b bg-background/85 backdrop-blur-md">
-        <div className="mx-auto flex h-14 w-full max-w-7xl items-center gap-3 px-4 sm:gap-6 sm:px-6 lg:px-10">
-          <a className="shrink-0 rounded-lg" href="#projects" aria-label="APDS 工作台首页"><Brand /></a>
-          <nav className="flex items-center gap-1" aria-label="主导航">
-            <Button asChild variant={isSettings ? 'ghost' : 'secondary'} size="sm" className="px-2.5 sm:px-3">
+      <header className="sticky top-0 z-30 border-b bg-card/95 backdrop-blur-md">
+        <div className="mx-auto flex min-h-15 w-full max-w-7xl flex-wrap items-center gap-x-4 gap-y-1 px-4 py-2 sm:px-6 md:gap-x-7 lg:px-10">
+          <a className="flex shrink-0 rounded-lg" href="#projects" aria-label={t('nav.home')}><Brand /></a>
+          <nav className="order-last flex w-full items-center gap-1 md:order-none md:w-auto" aria-label={t('nav.main')}>
+            <Button asChild variant={isSettings ? 'ghost' : 'secondary'} size="sm" className="flex-1 px-3 md:flex-none">
               <a href="#projects" aria-current={isSettings ? undefined : 'page'}>
-                <FolderKanban className="hidden size-4 sm:block" />工作台
+                <LayoutDashboard data-icon="inline-start" />{t('nav.dashboard')}
               </a>
             </Button>
-            <Button asChild variant={isSettings ? 'secondary' : 'ghost'} size="sm" className="px-2.5 sm:px-3">
+            <Button asChild variant={isSettings ? 'secondary' : 'ghost'} size="sm" className="flex-1 px-3 md:flex-none">
               <a href="#settings" aria-current={isSettings ? 'page' : undefined}>
-                <Settings2 className="hidden size-4 sm:block" />系统设置
+                <Settings2 data-icon="inline-start" />{t('nav.settings')}
               </a>
             </Button>
           </nav>
-          <div className="ml-auto flex items-center gap-1">
+          <div className="ml-auto flex items-center gap-1 text-muted-foreground">
+            <LanguageSwitch />
             <Button
               variant="ghost"
               size="icon-sm"
               type="button"
-              className="text-muted-foreground hover:text-foreground"
-              aria-label={resolved === 'dark' ? '切换到浅色模式' : '切换到深色模式'}
-              title={resolved === 'dark' ? '切换到浅色模式' : '切换到深色模式'}
+              aria-label={resolved === 'dark' ? t('nav.toLight') : t('nav.toDark')}
+              title={resolved === 'dark' ? t('nav.toLight') : t('nav.toDark')}
               onClick={toggle}
             >
               {resolved === 'dark' ? <Sun className="size-4" /> : <Moon className="size-4" />}
@@ -208,63 +223,68 @@ function Console({ client, signOut }: { client: Api<never>; signOut: () => Promi
               variant="ghost"
               size="sm"
               type="button"
-              className="px-2 text-muted-foreground hover:text-foreground sm:px-3"
-              aria-label="退出登录"
+              className="px-2 sm:px-3"
+              aria-label={t('nav.signOut')}
               onClick={logout}
               disabled={leaving}
             >
-              <LogOut className="size-4" />
-              <span className="hidden sm:inline">退出登录</span>
+              <LogOut data-icon="inline-start" />
+              <span className="hidden sm:inline">{t('nav.signOut')}</span>
             </Button>
           </div>
         </div>
       </header>
-      <main className="mx-auto w-full max-w-7xl px-4 pt-6 pb-16 sm:px-6 sm:pt-8 lg:px-10">
+      <main className="mx-auto w-full max-w-7xl px-4 pt-5 pb-12 sm:px-6 sm:pt-7 lg:px-10">
         {sessionError ? <div className="mb-4"><ErrorAlert message={sessionError} /></div> : null}
-        {isSettings ? (
-          <SystemSettings client={client} onSwept={refreshAll} />
-        ) : !projects ? (
-          <Card className="gap-0">
-            {projectError ? (
-              <CardContent className="space-y-3 py-6">
-                <ErrorAlert message={projectError} />
-                <Button variant="outline" onClick={() => { setProjectError(''); refreshAll() }}>重新加载项目</Button>
-              </CardContent>
-            ) : (
-              <LoadingState label="正在加载工作台…" />
-            )}
-          </Card>
-        ) : current ? (
-          <ProjectDetail
-            key={current.id}
-            tab={projectTab(match?.[2])}
-            project={current}
-            client={client}
-            publicBaseUrl={publicBaseUrl}
-            onChanged={updated => setProjects(previous => previous?.map(project => project.id === updated.id ? updated : project))}
-            onDeleted={() => {
-              setProjects(previous => previous?.filter(project => project.id !== current.id))
-              refreshAll()
-              window.location.hash = '#projects'
-            }}
-            onRefreshProjects={refreshAll}
-          />
-        ) : (
-          <ProjectGrid
-            client={client}
-            projects={projects}
-            overview={overview}
-            filters={filters}
-            onFilters={setFilters}
-            missing={!!match}
-            onRefresh={refreshAll}
-            onCreated={created => {
-              setProjects(previous => [...(previous || []), created])
-              refreshAll()
-              window.location.hash = `#projects/${created.id}`
-            }}
-          />
-        )}
+        {!isSettings && projects && projectError ? (
+          <div className="mb-4"><ErrorAlert message={projectError} retry={refreshAll} /></div>
+        ) : null}
+        <Suspense fallback={<LoadingState label={t('common.reading')} />}>
+          {isSettings ? (
+            <SystemSettings client={client} />
+          ) : !projects ? (
+            <Card className="gap-0">
+              {projectError ? (
+                <CardContent>
+                  <ErrorAlert message={projectError} retry={refreshAll} />
+                </CardContent>
+              ) : (
+                <LoadingState label={t('app.loadingDashboard')} />
+              )}
+            </Card>
+          ) : current ? (
+            <ProjectDetail
+              key={current.id}
+              tab={projectTab(match?.[2])}
+              project={current}
+              client={client}
+              onChanged={updated => setProjects(previous => previous?.map(project => project.id === updated.id ? updated : project))}
+              onDeleted={() => {
+                setProjects(previous => previous?.filter(project => project.id !== current.id))
+                refreshAll()
+                window.location.hash = '#projects'
+              }}
+              onRefreshProjects={refreshAll}
+            />
+          ) : (
+            <ProjectGrid
+              client={client}
+              projects={projects}
+              overview={overview.data}
+              overviewError={overview.error}
+              overviewLoading={overview.loading}
+              filters={filters}
+              onFilters={setFilters}
+              missing={!!match}
+              onRefresh={refreshAll}
+              onCreated={created => {
+                setProjects(previous => [...(previous || []), created])
+                refreshAll()
+                window.location.hash = `#projects/${created.id}`
+              }}
+            />
+          )}
+        </Suspense>
       </main>
     </div>
   )

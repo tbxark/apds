@@ -1,15 +1,15 @@
+import { useTranslation } from 'react-i18next'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import type { FormEvent } from 'react'
 import {
-  ArrowUpRight, CheckCircle2, FileArchive, FolderPlus, Loader2, QrCode, RefreshCw, Sparkles, Upload, X,
+  FileArchive, FolderPlus, Loader2, RefreshCw, Sparkles, Upload, X,
 } from 'lucide-react'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { DialogFooter } from '@/components/ui/dialog'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
-import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs'
+import { Select, SelectContent, SelectGroup, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { Textarea } from '@/components/ui/textarea'
 import { cn } from '@/lib/utils'
 import type {
@@ -22,7 +22,8 @@ import {
   errorMessage, fileSize, formatVersion, platformName, uploadFileWithProgress, uploadTarget, validatePackageFile,
 } from './console'
 import type { UploadProgress } from './console'
-import { AccessBadge, AppIcon, CopyField, ErrorAlert, Modal, QRCodeBox } from './ui'
+import { AccessBadge, AppIcon, ErrorAlert, Modal, UploadStatus } from './ui'
+import { ShareLinks } from './ShareLinks'
 
 interface PublishedResult {
   installUrl: string
@@ -48,6 +49,7 @@ export default function QuickUploadDialog({
   close: () => void
   onPublished: () => void
 }) {
+  const { t } = useTranslation()
   const [state, setState] = useState<StageState>(() => ({ kind: 'select' }))
   const [dragging, setDragging] = useState(false)
   const [notes, setNotes] = useState('')
@@ -58,7 +60,6 @@ export default function QuickUploadDialog({
   const [publishing, setPublishing] = useState(false)
   const [rechecking, setRechecking] = useState(false)
   const [previewError, setPreviewError] = useState('')
-  const [shareMode, setShareMode] = useState<'project' | 'build'>('project')
 
   const abortRef = useRef<AbortController | null>(null)
   const stagedUploadIdRef = useRef<string>('')
@@ -96,13 +97,13 @@ export default function QuickUploadDialog({
     let uploadId = ''
 
     try {
-      setState({ kind: 'uploading', file, stage: '正在申请上传授权…' })
+      setState({ kind: 'uploading', file, stage: t('upload.stage.grant') })
       const grant = (await client.v1.buildsUploadsCreate(
         { file_name: file.name },
         { signal: controller.signal },
       )).data.data
       if (!grant?.upload_url || !grant.upload_id || grant.upload_method !== 'PUT') {
-        throw new Error('服务器未返回上传授权。')
+        throw new Error(t('upload.noGrant'))
       }
       uploadId = grant.upload_id
       stagedUploadIdRef.current = uploadId
@@ -110,35 +111,35 @@ export default function QuickUploadDialog({
       if (grant.max_bytes && file.size > grant.max_bytes) {
         cancelStagedOnServer(uploadId)
         stagedUploadIdRef.current = ''
-        throw new Error(`安装包超过 ${fileSize(grant.max_bytes)} 上限。`)
+        throw new Error(t('upload.tooLarge', { size: fileSize(grant.max_bytes) }))
       }
 
       const target = uploadTarget(grant.upload_url)
       setState({
         kind: 'uploading',
         file,
-        stage: '正在上传安装包…',
+        stage: t('upload.stage.uploading'),
         progress: { loaded: 0, total: file.size, percent: 0, bytesPerSecond: 0 },
       })
       const sent = await uploadFileWithProgress(
         target.url,
         file,
-        progress => setState({ kind: 'uploading', file, stage: '正在上传安装包…', progress }),
+        progress => setState({ kind: 'uploading', file, stage: t('upload.stage.uploading'), progress }),
         controller.signal,
       )
       if (sent.key !== `builds/${uploadId}/app${ext}`) {
-        throw new Error('服务器未确认已接收安装包。')
+        throw new Error(t('upload.notConfirmed'))
       }
 
       setState({
         kind: 'uploading',
         file,
-        stage: '正在解析包体信息…',
+        stage: t('quick.stage.inspecting'),
         progress: { loaded: file.size, total: file.size, percent: 100, bytesPerSecond: 0 },
       })
       const inspected = (await client.v1.buildsUploadsInspectCreate(uploadId, { signal: controller.signal })).data.data
       if (!inspected?.upload_id || !inspected.package) {
-        throw new Error('服务器未返回包体解析结果。')
+        throw new Error(t('quick.noInspect'))
       }
       applyInspected(inspected, file.name)
     } catch (err) {
@@ -147,20 +148,25 @@ export default function QuickUploadDialog({
         stagedUploadIdRef.current = ''
       }
       if (err instanceof DOMException && err.name === 'AbortError') {
-        setState({ kind: 'select', error: '上传已取消。' })
+        setState({ kind: 'select', error: t('upload.cancelledNotice') })
       } else {
         setState({ kind: 'select', error: errorMessage(err) })
       }
     } finally {
       abortRef.current = null
     }
-  }, [applyInspected, cancelStagedOnServer, client])
+  }, [applyInspected, cancelStagedOnServer, client, t])
 
   useEffect(() => {
-    if (initialFile && !startedInitialRef.current) {
+    if (!initialFile || startedInitialRef.current) return
+    // Let StrictMode discard the first mount before requesting an upload grant.
+    let cancelled = false
+    queueMicrotask(() => {
+      if (cancelled) return
       startedInitialRef.current = true
       void startUploadAndInspect(initialFile)
-    }
+    })
+    return () => { cancelled = true }
   }, [initialFile, startUploadAndInspect])
 
   useEffect(() => () => {
@@ -187,7 +193,7 @@ export default function QuickUploadDialog({
   function handleSelectFiles(files: FileList | null) {
     if (!files || files.length === 0) return
     if (files.length > 1) {
-      setState({ kind: 'select', error: '仅支持单文件极速上传，请一次选择一个 .ipa 或 .apk 文件。' })
+      setState({ kind: 'select', error: t('quick.selectSingle') })
       return
     }
     void startUploadAndInspect(files[0])
@@ -200,7 +206,7 @@ export default function QuickUploadDialog({
     try {
       const inspected = (await client.v1.buildsUploadsInspectCreate(state.inspected.upload_id)).data.data
       if (!inspected?.upload_id || !inspected.package) {
-        throw new Error('服务器未返回包体解析结果。')
+        throw new Error(t('quick.noInspect'))
       }
       applyInspected(inspected, state.fileName)
     } catch (err) {
@@ -216,7 +222,7 @@ export default function QuickUploadDialog({
 
     const isNewProject = !state.inspected.matched_project
     if (isNewProject && protectedDownload && (password.length < 8 || password.length > 128)) {
-      setPreviewError('下载密码长度需为 8 到 128 位字符。')
+      setPreviewError(t('quick.passwordLength'))
       return
     }
 
@@ -241,11 +247,10 @@ export default function QuickUploadDialog({
         payload,
       )).data.data
       if (!finalized?.install_url) {
-        throw new Error('服务器未返回安装链接。')
+        throw new Error(t('upload.noInstallUrl'))
       }
       publishedRef.current = true
       stagedUploadIdRef.current = ''
-      setShareMode(finalized.project?.project_url ? 'project' : 'build')
       setState({
         kind: 'published',
         result: {
@@ -266,14 +271,14 @@ export default function QuickUploadDialog({
   const busy = state.kind === 'uploading' || publishing || rechecking
   const modalTitle =
     state.kind === 'published'
-      ? (state.result.projectCreated ? '项目已创建并发布构建' : '构建已发布')
+      ? (state.result.projectCreated ? t('quick.title.created') : t('upload.publishedTitle'))
       : state.kind === 'preview'
-        ? (state.inspected.matched_project ? '确认发布构建' : '确认新建项目并发布')
-        : '极速上传安装包'
+        ? (state.inspected.matched_project ? t('quick.title.confirm') : t('quick.title.confirmCreate'))
+        : t('quick.title.select')
 
   const modalDescription =
     state.kind === 'select'
-      ? '直接选择或拖入 .ipa / .apk，系统将自动解析包体并匹配已有项目或引导新建项目。'
+      ? t('quick.description')
       : undefined
 
   return (
@@ -296,7 +301,7 @@ export default function QuickUploadDialog({
             <Input
               type="file"
               className="absolute inset-0 h-full cursor-pointer opacity-0"
-              aria-label="选择安装包"
+              aria-label={t('upload.chooseAria')}
               accept=".ipa,.apk"
               onChange={event => {
                 handleSelectFiles(event.target.files)
@@ -306,12 +311,12 @@ export default function QuickUploadDialog({
             <span className="grid size-11 place-items-center rounded-xl border bg-background shadow-2xs" aria-hidden="true">
               <Upload className="size-5" />
             </span>
-            <span className="font-medium">点击选择或拖拽安装包到此处</span>
-            <span className="text-xs font-normal text-muted-foreground">支持单个 .ipa 或 .apk 文件，选定后立即上传解析</span>
+            <span className="font-medium">{t('upload.dropPrompt')}</span>
+            <span className="text-xs font-normal text-muted-foreground">{t('quick.dropHint')}</span>
           </Label>
           {state.error ? <ErrorAlert message={state.error} /> : null}
           <DialogFooter>
-            <Button variant="outline" type="button" onClick={handleClose}>取消</Button>
+            <Button variant="outline" type="button" onClick={handleClose}>{t('common.cancel')}</Button>
           </DialogFooter>
         </div>
       ) : null}
@@ -328,30 +333,11 @@ export default function QuickUploadDialog({
             </div>
           </div>
 
-          <div className="space-y-2 rounded-lg border bg-muted/35 p-3.5" role="status">
-            <div className="flex items-center justify-between gap-2 text-xs">
-              <span className="flex items-center gap-1.5 font-medium">
-                <Loader2 className="size-3.5 motion-safe:animate-spin" />
-                {state.stage}
-              </span>
-              {state.progress ? (
-                <span className="font-mono text-muted-foreground tabular-nums">
-                  {state.progress.percent}% · {fileSize(state.progress.loaded)} / {fileSize(state.progress.total)}
-                  {state.progress.bytesPerSecond > 0 ? ` (${fileSize(state.progress.bytesPerSecond)}/s)` : ''}
-                </span>
-              ) : null}
-            </div>
-            <div className="h-1.5 w-full overflow-hidden rounded-full bg-muted">
-              <div
-                className="h-full rounded-full bg-primary transition-[width] duration-150"
-                style={{ width: `${state.progress ? state.progress.percent : 15}%` }}
-              />
-            </div>
-          </div>
+          <UploadStatus stage={state.stage} progress={state.progress} />
 
           <DialogFooter>
             <Button variant="outline" type="button" onClick={handleCancelUploading}>
-              <X />取消上传
+              <X />{t('upload.cancelUpload')}
             </Button>
           </DialogFooter>
         </div>
@@ -387,11 +373,11 @@ export default function QuickUploadDialog({
           </div>
 
           {state.inspected.matched_project ? (
-            <div className="space-y-1.5 rounded-xl border border-emerald-500/30 bg-emerald-500/5 p-3.5">
+            <div className="flex flex-col gap-1.5 rounded-xl border border-success/30 bg-success/5 p-3.5">
               <div className="flex flex-wrap items-center justify-between gap-2">
-                <span className="flex items-center gap-1.5 text-xs font-medium text-emerald-700 dark:text-emerald-400">
+                <span className="flex items-center gap-1.5 text-xs font-medium text-success">
                   <Sparkles className="size-3.5" />
-                  已匹配已有项目
+                  {t('quick.matched')}
                 </span>
                 <AccessBadge protectedDownload={state.inspected.matched_project.password_protected} />
               </div>
@@ -408,12 +394,12 @@ export default function QuickUploadDialog({
             <div className="space-y-3 rounded-xl border bg-muted/20 p-3.5">
               <div className="flex items-center gap-1.5 text-xs font-medium text-foreground">
                 <FolderPlus className="size-3.5 text-muted-foreground" />
-                未找到匹配项目 · 发布时将自动创建新项目
+                {t('quick.notMatched')}
               </div>
 
               <div className="grid gap-3 sm:grid-cols-2">
                 <div className="grid gap-1.5">
-                  <Label htmlFor="quick-project-name">项目名称</Label>
+                  <Label htmlFor="quick-project-name">{t('form.projectName')}</Label>
                   <Input
                     id="quick-project-name"
                     value={projectName}
@@ -421,12 +407,12 @@ export default function QuickUploadDialog({
                     maxLength={100}
                     required
                     disabled={publishing || rechecking}
-                    placeholder="例如 Demo App"
+                    placeholder={t('form.namePlaceholder')}
                   />
                 </div>
                 <div className="grid gap-1.5">
                   <Label htmlFor="quick-project-slug">
-                    自定义短链 <span className="font-normal text-muted-foreground">（可选）</span>
+                    {t('form.slug')} <span className="font-normal text-muted-foreground">{t('common.optional')}</span>
                   </Label>
                   <Input
                     id="quick-project-slug"
@@ -435,7 +421,7 @@ export default function QuickUploadDialog({
                     pattern="[a-z0-9]([a-z0-9\-]{0,62}[a-z0-9])?"
                     maxLength={64}
                     disabled={publishing || rechecking}
-                    placeholder={state.inspected.suggested_slug || '留空自动生成'}
+                    placeholder={state.inspected.suggested_slug || t('form.slugPlaceholder')}
                     className="font-mono text-xs"
                   />
                   <p className="font-mono text-[11px] text-muted-foreground">
@@ -445,7 +431,7 @@ export default function QuickUploadDialog({
               </div>
 
               <div className="grid gap-1.5">
-                <Label htmlFor="quick-project-access">下载权限</Label>
+                <Label htmlFor="quick-project-access">{t('form.access')}</Label>
                 <Select
                   value={protectedDownload ? 'protected' : 'public'}
                   onValueChange={value => setProtectedDownload(value === 'protected')}
@@ -453,15 +439,17 @@ export default function QuickUploadDialog({
                 >
                   <SelectTrigger id="quick-project-access" className="w-full"><SelectValue /></SelectTrigger>
                   <SelectContent>
-                    <SelectItem value="public">公开下载（持有链接即可安装）</SelectItem>
-                    <SelectItem value="protected">密码保护（下载前需验证密码）</SelectItem>
+                    <SelectGroup>
+                      <SelectItem value="public">{t('form.accessPublic')}</SelectItem>
+                      <SelectItem value="protected">{t('form.accessProtected')}</SelectItem>
+                    </SelectGroup>
                   </SelectContent>
                 </Select>
               </div>
 
               {protectedDownload ? (
                 <div className="grid gap-1.5">
-                  <Label htmlFor="quick-project-password">下载密码</Label>
+                  <Label htmlFor="quick-project-password">{t('form.password')}</Label>
                   <Input
                     id="quick-project-password"
                     type="password"
@@ -472,7 +460,7 @@ export default function QuickUploadDialog({
                     maxLength={128}
                     required
                     disabled={publishing || rechecking}
-                    placeholder="8 到 128 位字符"
+                    placeholder={t('form.passwordPlaceholder')}
                   />
                 </div>
               ) : null}
@@ -481,7 +469,7 @@ export default function QuickUploadDialog({
 
           <div className="grid gap-2">
             <Label htmlFor="quick-release-notes">
-              更新日志 <span className="font-normal text-muted-foreground">（可选）</span>
+              {t('upload.releaseNotes')} <span className="font-normal text-muted-foreground">{t('common.optional')}</span>
             </Label>
             <Textarea
               id="quick-release-notes"
@@ -490,7 +478,7 @@ export default function QuickUploadDialog({
               disabled={publishing || rechecking}
               maxLength={4000}
               rows={3}
-              placeholder="记录本次构建的新特性、修复内容或测试注意点…"
+              placeholder={t('upload.notesPlaceholder')}
             />
           </div>
 
@@ -506,84 +494,37 @@ export default function QuickUploadDialog({
                   onClick={() => void handleRecheck()}
                 >
                   <RefreshCw className={cn('size-3.5', rechecking && 'motion-safe:animate-spin')} />
-                  重新检测项目状态
+                  {t('quick.recheck')}
                 </Button>
               ) : null}
             </div>
           ) : null}
 
           <DialogFooter>
-            <Button variant="outline" type="button" disabled={busy} onClick={handleClose}>取消</Button>
+            <Button variant="outline" type="button" disabled={busy} onClick={handleClose}>{t('common.cancel')}</Button>
             <Button type="submit" disabled={busy}>
               {publishing ? <Loader2 className="motion-safe:animate-spin" /> : <Upload />}
               {publishing
-                ? '正在发布…'
+                ? t('quick.publishing')
                 : state.inspected.matched_project
-                  ? '确认发布'
-                  : '创建并发布'}
+                  ? t('quick.confirm')
+                  : t('quick.createAndPublish')}
             </Button>
           </DialogFooter>
         </form>
       ) : null}
 
-      {state.kind === 'published' ? (() => {
-        const { result } = state
-        const projectUrl = result.project?.project_url
-        const buildUrl = result.installUrl
-        const hasBoth = Boolean(projectUrl && buildUrl)
-        const activeUrl = shareMode === 'project' && projectUrl ? projectUrl : buildUrl
-        return (
-          <div className="grid gap-4">
-            {hasBoth ? (
-              <Tabs value={shareMode} onValueChange={v => setShareMode(v === 'project' ? 'project' : 'build')}>
-                <TabsList className="grid w-full grid-cols-2">
-                  <TabsTrigger value="project">项目固定最新版</TabsTrigger>
-                  <TabsTrigger value="build">当前版本直链</TabsTrigger>
-                </TabsList>
-              </Tabs>
-            ) : null}
-            <div className="flex flex-col items-center gap-3 rounded-xl border bg-muted/35 p-4 text-center">
-              <QRCodeBox value={activeUrl} size={168} />
-              <div className="space-y-1">
-                <p className="flex items-center justify-center gap-1.5 text-sm font-medium">
-                  <CheckCircle2 className="size-4 text-emerald-600 dark:text-emerald-400" />
-                  {result.project?.name || result.build?.app_title}{' '}
-                  {formatVersion(result.build?.bundle_version, result.build?.build_number)}
-                </p>
-                <p className="flex items-center justify-center gap-1 text-xs text-muted-foreground">
-                  <QrCode className="size-3" />
-                  {shareMode === 'project' && projectUrl ? '固定入口，始终指向最新构建' : '使用手机扫码或复制下方链接分享安装'}
-                </p>
-                {result.project?.password_protected ? (
-                  <p className="text-xs text-muted-foreground">该项目已启用密码保护，下载前需输入项目密码。</p>
-                ) : null}
-              </div>
-            </div>
-            <CopyField label={shareMode === 'project' && projectUrl ? '项目固定链接' : '版本安装链接'} value={activeUrl} />
-            <DialogFooter className="sm:justify-between">
-              {result.project?.id ? (
-                <Button
-                  variant="ghost"
-                  type="button"
-                  onClick={() => {
-                    const pid = result.project?.id
-                    close()
-                    if (pid) window.location.hash = `#projects/${pid}`
-                  }}
-                >
-                  查看项目
-                </Button>
-              ) : <span />}
-              <div className="flex flex-wrap items-center gap-2">
-                <Button asChild variant="outline">
-                  <a href={activeUrl} target="_blank" rel="noreferrer">打开安装页<ArrowUpRight /></a>
-                </Button>
-                <Button type="button" onClick={close}>完成</Button>
-              </div>
-            </DialogFooter>
-          </div>
-        )
-      })() : null}
+      {state.kind === 'published' ? (
+        <ShareLinks
+          projectUrl={state.result.project?.project_url}
+          buildUrl={state.result.installUrl}
+          projectId={state.result.project?.id}
+          passwordProtected={state.result.project?.password_protected}
+          publishedTitle={`${state.result.project?.name || state.result.build?.app_title || ''} ${formatVersion(state.result.build?.bundle_version, state.result.build?.build_number)}`}
+          defaultMode="project"
+          close={close}
+        />
+      ) : null}
     </Modal>
   )
 }

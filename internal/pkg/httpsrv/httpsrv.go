@@ -102,6 +102,8 @@ func accessLog(lg log.BaseLogger) httpx.Middleware {
 			switch {
 			case strings.HasPrefix(path, "/uploads/"):
 				return logged(credentialLogContext{ctx, "/uploads/:key"})
+			case strings.HasPrefix(path, "/udid/result/"):
+				return logged(credentialLogContext{ctx, "/udid/result/:token"})
 			case strings.HasPrefix(path, "/get/"), strings.HasPrefix(path, "/files/"):
 				return logged(credentialLogContext{ctx, path})
 			}

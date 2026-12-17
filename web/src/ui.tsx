@@ -1,10 +1,11 @@
-import { useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
 import {
-  Apple, ArrowUpRight, Check, ChevronLeft, ChevronRight, CircleAlert, Copy,
-  Globe2, Loader2, LockKeyhole, Package2, QrCode, Smartphone,
+  Apple, Check, ChevronLeft, ChevronRight, CircleAlert, Copy,
+  Globe2, Languages, Loader2, LockKeyhole, Package, Smartphone,
 } from 'lucide-react'
-import { encode } from 'uqr'
+import type { LucideIcon } from 'lucide-react'
+import { useTranslation } from 'react-i18next'
 import { Alert, AlertDescription } from '@/components/ui/alert'
 import {
   AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription,
@@ -13,29 +14,58 @@ import {
 import { Avatar, AvatarFallback } from '@/components/ui/avatar'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
-import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog'
+import {
+  DropdownMenu, DropdownMenuContent, DropdownMenuRadioGroup, DropdownMenuRadioItem, DropdownMenuTrigger,
+} from '@/components/ui/dropdown-menu'
+import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from '@/components/ui/empty'
 import { Input } from '@/components/ui/input'
-import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { cn } from '@/lib/utils'
 import type { Distributionv1Platform } from './api/swagger/Api'
-import { platformName, platforms } from './console'
-import type { Project } from './console'
+import { languages } from './i18n'
+import type { Language } from './i18n'
+import { fileSize, platformName, platforms } from './console'
+import type { Project, UploadProgress } from './console'
 
 export function Brand() {
   return (
     <span className="inline-flex items-center gap-2.5">
       <span className="grid size-8 place-items-center rounded-lg bg-primary text-primary-foreground shadow-xs">
-        <Package2 className="size-[17px]" aria-hidden="true" />
+        <Package className="size-5" aria-hidden="true" />
       </span>
-      <span className="text-[17px] leading-none font-semibold tracking-[-0.04em]">APDS</span>
+      <span className="text-lg leading-none font-bold tracking-[-0.04em]">APDS</span>
     </span>
+  )
+}
+
+type Metric = {
+  icon: LucideIcon
+  label: string
+  value: string | number
+  hint?: string
+}
+
+export function Metrics({ label, items, loading = false }: { label: string; items: Metric[]; loading?: boolean }) {
+  return (
+    <dl aria-label={label} aria-busy={loading} className="grid grid-cols-2 gap-px overflow-hidden rounded-xl bg-border shadow-xs ring-1 ring-border md:grid-cols-4">
+      {items.map(({ icon: Icon, label, value, hint }) => (
+        <div key={label} className="flex min-w-0 flex-col gap-1.5 bg-card p-3 sm:px-5 sm:py-4">
+          <dt className="flex items-center gap-2 text-xs font-medium text-muted-foreground sm:text-sm">
+            <Icon className="size-4 shrink-0 text-primary" aria-hidden="true" />
+            {label}
+          </dt>
+          <dd className="mt-auto text-xl leading-tight font-semibold tracking-tight tabular-nums wrap-anywhere sm:text-2xl">{value}</dd>
+          {hint ? <dd className="text-xs text-muted-foreground">{hint}</dd> : null}
+        </div>
+      ))}
+    </dl>
   )
 }
 
 export function PlatformMark({ platform, size = 'default' }: { platform?: Distributionv1Platform; size?: 'sm' | 'default' | 'lg' }) {
   const Icon = platform === platforms.ios ? Apple : Smartphone
-  const box = size === 'lg' ? 'size-12 rounded-xl' : size === 'sm' ? 'size-7 rounded-md' : 'size-9 rounded-lg'
-  const iconClass = size === 'lg' ? 'size-5' : size === 'sm' ? 'size-3.5' : 'size-4'
+  const box = size === 'lg' ? 'size-14 rounded-2xl' : size === 'sm' ? 'size-7 rounded-md' : 'size-10 rounded-lg'
+  const iconClass = size === 'lg' ? 'size-6' : size === 'sm' ? 'size-3.5' : 'size-4'
   return (
     <Avatar className={cn('shrink-0 border bg-muted/60 after:hidden', box)} aria-hidden="true">
       <AvatarFallback className={cn('bg-transparent text-foreground/80', box)}>
@@ -57,7 +87,7 @@ export function AppIcon({
   size?: 'sm' | 'default' | 'lg'
 }) {
   const [failed, setFailed] = useState(false)
-  const box = size === 'lg' ? 'size-12 rounded-xl' : size === 'sm' ? 'size-7 rounded-md' : 'size-10 rounded-lg'
+  const box = size === 'lg' ? 'size-14 rounded-2xl' : size === 'sm' ? 'size-7 rounded-md' : 'size-10 rounded-lg'
   if (!iconUrl || failed) {
     return <PlatformMark platform={platform} size={size} />
   }
@@ -73,14 +103,15 @@ export function AppIcon({
 }
 
 export function AccessBadge({ protectedDownload }: { protectedDownload?: boolean }) {
+  const { t } = useTranslation()
   const Icon = protectedDownload ? LockKeyhole : Globe2
   return (
     <Badge
-      variant={protectedDownload ? 'secondary' : 'outline'}
+      variant={protectedDownload ? 'outline' : 'secondary'}
       className="gap-1 font-normal"
     >
       <Icon className="size-3" aria-hidden="true" />
-      {protectedDownload ? '密码保护' : '公开'}
+      {protectedDownload ? t('ui.protected') : t('ui.public')}
     </Badge>
   )
 }
@@ -99,100 +130,27 @@ export function ProjectIdentity({ project }: { project: Project }) {
   )
 }
 
-export function QRCodeBox({ value, size = 180, label = '扫码安装二维码' }: { value: string; size?: number; label?: string }) {
-  const qr = useMemo(() => {
-    if (!value) return null
-    try {
-      const encoded = encode(value, { ecc: 'L', border: 2 })
-      let d = ''
-      for (let y = 0; y < encoded.size; y++) {
-        const row = encoded.data[y]
-        for (let x = 0; x < encoded.size; x++) {
-          if (row[x]) d += `M${x} ${y}h1v1h-1z`
-        }
-      }
-      return { size: encoded.size, d }
-    } catch {
-      return null
-    }
-  }, [value])
-
-  if (!qr) return null
+export function UploadStatus({ stage, progress }: { stage: string; progress?: UploadProgress }) {
   return (
-    <div className="inline-flex rounded-xl border bg-white p-2.5 shadow-xs">
-      <svg
-        xmlns="http://www.w3.org/2000/svg"
-        viewBox={`0 0 ${qr.size} ${qr.size}`}
-        width={size}
-        height={size}
-        role="img"
-        aria-label={label}
-        shapeRendering="crispEdges"
-      >
-        <rect width="100%" height="100%" fill="#ffffff" />
-        <path d={qr.d} fill="#09090b" />
-      </svg>
-    </div>
-  )
-}
-
-export function ShareModal({
-  title,
-  projectUrl,
-  buildUrl,
-  defaultMode,
-  passwordProtected,
-  subtitle,
-  close,
-}: {
-  title: string
-  projectUrl?: string
-  buildUrl?: string
-  defaultMode?: 'project' | 'build'
-  passwordProtected?: boolean
-  subtitle?: string
-  close: () => void
-}) {
-  const hasBoth = Boolean(projectUrl && buildUrl)
-  const initialMode: 'project' | 'build' =
-    defaultMode === 'project' && projectUrl ? 'project' :
-    defaultMode === 'build' && buildUrl ? 'build' :
-    buildUrl ? 'build' : 'project'
-  const [mode, setMode] = useState<'project' | 'build'>(initialMode)
-  const activeUrl = mode === 'project' ? (projectUrl || buildUrl || '') : (buildUrl || projectUrl || '')
-
-  return (
-    <Modal title={title} description={subtitle} close={close}>
-      <div className="grid gap-4">
-        {hasBoth ? (
-          <Tabs value={mode} onValueChange={v => setMode(v === 'project' ? 'project' : 'build')}>
-            <TabsList className="grid w-full grid-cols-2">
-              <TabsTrigger value="build">当前版本直链</TabsTrigger>
-              <TabsTrigger value="project">项目固定最新版</TabsTrigger>
-            </TabsList>
-          </Tabs>
+    <div className="flex flex-col gap-2 rounded-lg border bg-muted/35 p-3">
+      <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+        <span role="status" className="flex items-center gap-1.5 font-medium">
+          <Loader2 className="size-3.5 motion-safe:animate-spin" />{stage}
+        </span>
+        {progress ? (
+          <span className="font-mono text-muted-foreground tabular-nums">
+            {progress.percent}% · {fileSize(progress.loaded)} / {fileSize(progress.total)}
+            {progress.bytesPerSecond > 0 ? ` (${fileSize(progress.bytesPerSecond)}/s)` : ''}
+          </span>
         ) : null}
-        <div className="flex flex-col items-center gap-3 rounded-xl border bg-muted/35 p-5 text-center">
-          <QRCodeBox value={activeUrl} size={176} />
-          <div className="space-y-1">
-            <p className="flex items-center justify-center gap-1.5 text-sm font-medium">
-              <QrCode className="size-3.5 text-muted-foreground" />
-              {mode === 'project' ? '固定入口，始终指向最新构建' : '手机相机扫码即可打开安装页'}
-            </p>
-            {passwordProtected ? (
-              <p className="text-xs text-muted-foreground">该项目已启用密码保护，下载前需输入项目密码。</p>
-            ) : null}
-          </div>
-        </div>
-        <CopyField label={mode === 'project' ? '项目固定链接' : '版本安装链接'} value={activeUrl} />
-        <DialogFooter>
-          <Button variant="outline" type="button" onClick={close}>关闭</Button>
-          <Button asChild>
-            <a href={activeUrl} target="_blank" rel="noreferrer">打开安装页<ArrowUpRight /></a>
-          </Button>
-        </DialogFooter>
       </div>
-    </Modal>
+      <div role="progressbar" aria-label={stage} aria-valuenow={progress?.percent} className="h-1.5 overflow-hidden rounded-full bg-muted">
+        <div
+          className={cn('h-full bg-primary transition-transform', progress ? 'origin-left' : 'motion-safe:animate-pulse')}
+          style={progress ? { transform: `scaleX(${progress.percent / 100})` } : undefined}
+        />
+      </div>
+    </div>
   )
 }
 
@@ -212,7 +170,7 @@ export function Modal({ title, description, children, close, busy = false, class
   return (
     <Dialog open onOpenChange={open => { if (!open && !busy) close() }}>
       <DialogContent
-        className={cn('max-h-[calc(100dvh-2rem)] overflow-y-auto', className)}
+        className={cn('max-h-[calc(100dvh-2rem)] grid-cols-[minmax(0,1fr)] overflow-y-auto max-sm:gap-4 max-sm:p-4', className)}
         showCloseButton={!busy}
         {...(!description ? { 'aria-describedby': undefined } : {})}
         onEscapeKeyDown={event => { if (busy) event.preventDefault() }}
@@ -224,8 +182,8 @@ export function Modal({ title, description, children, close, busy = false, class
           }
         }}
       >
-        <DialogHeader>
-          <DialogTitle>{title}</DialogTitle>
+        <DialogHeader className="pr-8 wrap-anywhere">
+          <DialogTitle className="leading-snug wrap-anywhere">{title}</DialogTitle>
           {description ? <DialogDescription>{description}</DialogDescription> : null}
         </DialogHeader>
         {children}
@@ -240,6 +198,7 @@ export function ConfirmAction({
   description,
   disabled,
   variant = 'ghost',
+  compactIcon: CompactIcon,
   onConfirm,
 }: {
   label: string
@@ -247,8 +206,10 @@ export function ConfirmAction({
   description: string
   disabled?: boolean
   variant?: 'ghost' | 'outline' | 'destructive'
+  compactIcon?: LucideIcon
   onConfirm: () => void
 }) {
+  const { t } = useTranslation()
   return (
     <AlertDialog>
       <AlertDialogTrigger asChild>
@@ -256,10 +217,15 @@ export function ConfirmAction({
           type="button"
           variant={variant}
           size="sm"
-          className={variant === 'destructive' ? undefined : 'text-destructive hover:text-destructive'}
+          title={CompactIcon ? label : undefined}
+          className={cn(
+            variant !== 'destructive' && 'text-destructive hover:text-destructive',
+            CompactIcon && 'max-lg:size-8 max-lg:p-0',
+          )}
           disabled={disabled}
         >
-          {label}
+          {CompactIcon ? <CompactIcon className="lg:hidden" /> : null}
+          <span className={CompactIcon && 'max-lg:sr-only'}>{label}</span>
         </Button>
       </AlertDialogTrigger>
       <AlertDialogContent>
@@ -268,7 +234,7 @@ export function ConfirmAction({
           <AlertDialogDescription>{description}</AlertDialogDescription>
         </AlertDialogHeader>
         <AlertDialogFooter>
-          <AlertDialogCancel>取消</AlertDialogCancel>
+          <AlertDialogCancel>{t('common.cancel')}</AlertDialogCancel>
           <AlertDialogAction variant="destructive" onClick={onConfirm}>{label}</AlertDialogAction>
         </AlertDialogFooter>
       </AlertDialogContent>
@@ -276,21 +242,28 @@ export function ConfirmAction({
   )
 }
 
-export function CopyField({ label, value }: { label: string; value: string }) {
-  const [copied, setCopied] = useState(false)
-  const [failed, setFailed] = useState(false)
+function useCopy(value: string) {
+  const [status, setStatus] = useState<'idle' | 'copied' | 'failed'>('idle')
+  const timer = useRef<number>(undefined)
+  useEffect(() => () => window.clearTimeout(timer.current), [])
 
   async function copy() {
     try {
       await navigator.clipboard.writeText(value)
-      setFailed(false)
-      setCopied(true)
-      window.setTimeout(() => setCopied(false), 1800)
+      window.clearTimeout(timer.current)
+      setStatus('copied')
+      timer.current = window.setTimeout(() => setStatus('idle'), 1800)
     } catch {
-      setFailed(true)
+      setStatus('failed')
     }
   }
 
+  return { copy, copied: status === 'copied', failed: status === 'failed' }
+}
+
+export function CopyField({ label, value }: { label: string; value: string }) {
+  const { t } = useTranslation()
+  const { copy, copied, failed } = useCopy(value)
   return (
     <div className="min-w-0 space-y-1.5">
       <div className="flex min-w-0 gap-2">
@@ -305,39 +278,32 @@ export function CopyField({ label, value }: { label: string; value: string }) {
           variant="outline"
           size="icon"
           type="button"
-          aria-label={`复制${label}`}
-          title={`复制${label}`}
+          aria-label={t('ui.copyLabel', { label })}
+          title={t('ui.copyLabel', { label })}
           onClick={copy}
         >
-          {copied ? <Check className="size-4 text-emerald-600 dark:text-emerald-400" /> : <Copy className="size-4" />}
+          {copied ? <Check className="size-4 text-success" /> : <Copy className="size-4" />}
         </Button>
       </div>
-      {failed ? <p className="text-xs text-muted-foreground" role="status">请选中文本后手动复制。</p> : null}
+      {failed ? <p className="text-xs text-muted-foreground" role="status">{t('ui.copyManually')}</p> : null}
     </div>
   )
 }
 
 export function CodeBlock({ label, code }: { label: string; code: string }) {
-  const [copied, setCopied] = useState(false)
-  async function copy() {
-    try {
-      await navigator.clipboard.writeText(code)
-      setCopied(true)
-      window.setTimeout(() => setCopied(false), 1800)
-    } catch {
-      // Ignore clipboard rejection.
-    }
-  }
+  const { t } = useTranslation()
+  const { copy, copied, failed } = useCopy(code)
   return (
     <div className="overflow-hidden rounded-lg border bg-muted/45">
       <div className="flex items-center justify-between border-b px-3 py-1.5 text-xs text-muted-foreground">
         <span className="font-medium">{label}</span>
         <Button type="button" variant="ghost" size="xs" className="h-6 gap-1 px-2 text-xs" onClick={copy}>
-          {copied ? <Check className="size-3 text-emerald-600 dark:text-emerald-400" /> : <Copy className="size-3" />}
-          {copied ? '已复制' : '复制'}
+          {copied ? <Check className="size-3 text-success" /> : <Copy className="size-3" />}
+          {copied ? t('common.copied') : t('common.copy')}
         </Button>
       </div>
       <pre className="overflow-x-auto p-3 font-mono text-xs leading-5 text-foreground">{code}</pre>
+      {failed ? <p className="px-3 pb-3 text-xs text-muted-foreground" role="status">{t('ui.copyManually')}</p> : null}
     </div>
   )
 }
@@ -353,17 +319,18 @@ export function Pagination({
   total?: number
   setPage: (page: number) => void
 }) {
+  const { t } = useTranslation()
   if (pages <= 1 && page === 0) return null
   return (
     <div className="flex items-center justify-between gap-4 border-t px-4 py-3 sm:px-6">
       <span className="text-xs text-muted-foreground tabular-nums sm:text-sm">
-        第 {page + 1} / {Math.max(page + 1, pages)} 页{typeof total === 'number' ? ` · 共 ${total} 条` : ''}
+        {t('ui.pagination.page', { page: page + 1, pages: Math.max(page + 1, pages) })}{typeof total === 'number' ? ` · ${t('ui.pagination.total', { total })}` : ''}
       </span>
       <div className="flex gap-2">
-        <Button type="button" variant="outline" size="icon-sm" aria-label="上一页" disabled={page === 0} onClick={() => setPage(page - 1)}>
+        <Button type="button" variant="outline" size="icon-sm" aria-label={t('ui.pagination.prev')} disabled={page === 0} onClick={() => setPage(page - 1)}>
           <ChevronLeft className="size-4" />
         </Button>
-        <Button type="button" variant="outline" size="icon-sm" aria-label="下一页" disabled={page + 1 >= pages} onClick={() => setPage(page + 1)}>
+        <Button type="button" variant="outline" size="icon-sm" aria-label={t('ui.pagination.next')} disabled={page + 1 >= pages} onClick={() => setPage(page + 1)}>
           <ChevronRight className="size-4" />
         </Button>
       </div>
@@ -371,11 +338,37 @@ export function Pagination({
   )
 }
 
-export function ErrorAlert({ message }: { message: string }) {
+export function ListState({ loading, error, retry, loadingLabel, icon: Icon, title, description }: {
+  loading: boolean
+  error?: string
+  retry: () => void
+  loadingLabel: string
+  icon: LucideIcon
+  title: string
+  description: string
+}) {
+  if (error) return <div className="px-(--card-spacing) pb-4"><ErrorAlert message={error} retry={retry} /></div>
+  if (loading) return <LoadingState label={loadingLabel} />
+  return (
+    <Empty className="rounded-none border-t" role="status">
+      <EmptyHeader>
+        <EmptyMedia variant="icon"><Icon /></EmptyMedia>
+        <EmptyTitle>{title}</EmptyTitle>
+        <EmptyDescription>{description}</EmptyDescription>
+      </EmptyHeader>
+    </Empty>
+  )
+}
+
+export function ErrorAlert({ message, retry }: { message: string; retry?: () => void }) {
+  const { t } = useTranslation()
   return (
     <Alert variant="destructive">
       <CircleAlert />
-      <AlertDescription className="wrap-anywhere">{message}</AlertDescription>
+      <AlertDescription className="flex flex-wrap items-center justify-between gap-2 wrap-anywhere">
+        {message}
+        {retry ? <Button type="button" variant="outline" size="sm" onClick={retry}>{t('common.retry')}</Button> : null}
+      </AlertDescription>
     </Alert>
   )
 }
@@ -386,5 +379,34 @@ export function LoadingState({ label }: { label: string }) {
       <Loader2 className="size-4 motion-safe:animate-spin" aria-hidden="true" />
       {label}
     </div>
+  )
+}
+
+export function LanguageSwitch() {
+  const { t, i18n } = useTranslation()
+  const current: Language = i18n.resolvedLanguage === 'zh' ? 'zh' : 'en'
+  return (
+    <DropdownMenu>
+      <DropdownMenuTrigger asChild>
+        <Button
+          variant="ghost"
+          size="sm"
+          type="button"
+          className="px-2 text-muted-foreground hover:text-foreground sm:px-3"
+          aria-label={t('language.label')}
+          title={t('language.label')}
+        >
+          <Languages className="size-4" />
+          <span className="hidden sm:inline">{languages[current]}</span>
+        </Button>
+      </DropdownMenuTrigger>
+      <DropdownMenuContent>
+        <DropdownMenuRadioGroup value={current} onValueChange={value => void i18n.changeLanguage(value)}>
+          {(Object.keys(languages) as Language[]).map(code => (
+            <DropdownMenuRadioItem key={code} value={code} lang={code}>{languages[code]}</DropdownMenuRadioItem>
+          ))}
+        </DropdownMenuRadioGroup>
+      </DropdownMenuContent>
+    </DropdownMenu>
   )
 }

@@ -30,6 +30,14 @@ type Distribution struct {
 	Sweep         SweepConfig       `json:"sweep" yaml:"sweep"`
 }
 
+// UDIDURL is empty when the device cannot send its identifier over HTTPS.
+func (d Distribution) UDIDURL() string {
+	if !strings.HasPrefix(d.PublicBaseURL, "https://") {
+		return ""
+	}
+	return strings.TrimRight(d.PublicBaseURL, "/") + "/udid"
+}
+
 type AdminConfig struct {
 	Username string `json:"username" yaml:"username"`
 	Password string `json:"password" yaml:"password"`

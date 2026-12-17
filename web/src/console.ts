@@ -1,3 +1,4 @@
+import i18n, { t } from 'i18next'
 import { useEffect, useState } from 'react'
 import { Distributionv1Platform } from './api/swagger/Api'
 import type { Distributionv1Project, FileserverUploadResult, HttpzErrorResponse } from './api/swagger/Api'
@@ -15,13 +16,13 @@ export function platformName(platform?: Distributionv1Platform) {
 }
 
 export function validatePackageFile(file?: File): string | null {
-  if (!file) return '请选择安装包文件。'
+  if (!file) return t('validate.chooseFile')
   const lower = file.name.toLowerCase()
   if (!lower.endsWith('.ipa') && !lower.endsWith('.apk')) {
-    return '仅支持 .ipa 或 .apk 格式的安装包。'
+    return t('validate.unsupported')
   }
   if (!file.size) {
-    return '安装包文件不能为空。'
+    return t('validate.empty')
   }
   return null
 }
@@ -33,15 +34,15 @@ export function formatVersion(version?: string, buildNumber?: string) {
 
 export function errorMessage(error: unknown) {
   if (error instanceof Response) {
-    return (error as Response & { error?: HttpzErrorResponse }).error?.message || `请求失败（${error.status}）。`
+    return (error as Response & { error?: HttpzErrorResponse }).error?.message || t('error.requestFailedStatus', { status: error.status })
   }
-  return error instanceof Error ? error.message : '请求失败。'
+  return error instanceof Error ? error.message : t('error.requestFailed')
 }
 
 export async function authRequest(path: string, init?: RequestInit) {
   const response = await fetch(`/auth/${path}`, { redirect: 'error', ...init })
   if (response.ok) return
-  if (response.status === 401 && path === 'login') throw new Error('账号或密码错误。')
+  if (response.status === 401 && path === 'login') throw new Error(t('auth.invalidCredentials'))
   const error = await response.json().catch(() => null) as HttpzErrorResponse | null
   throw Object.assign(response, { error })
 }
@@ -52,7 +53,7 @@ export function uploadTarget(value: string) {
   const url = new URL(value)
   const match = /^(.*)\/uploads\/([A-Za-z0-9_-]+)$/.exec(url.pathname)
   if (!match || !/^https?:$/.test(url.protocol) || url.username || url.password || url.search || url.hash) {
-    throw new Error('服务器返回了无效的上传地址。')
+    throw new Error(t('upload.invalidTarget'))
   }
   const useProxy = url.origin === __APDS_DEV_PROXY_ORIGIN__ && match[1] === ''
   return {
@@ -85,7 +86,7 @@ export function uploadFileWithProgress(
       xhr.abort()
     }
     if (signal?.aborted) {
-      reject(new DOMException('已取消上传。', 'AbortError'))
+      reject(new DOMException(t('upload.cancelledByUser'), 'AbortError'))
       return
     }
     signal?.addEventListener('abort', handleAbort, { once: true })
@@ -119,17 +120,17 @@ export function uploadFileWithProgress(
         resolve(parsed.data)
         return
       }
-      reject(new Error(parsed?.message || `上传失败（HTTP ${xhr.status}）。`))
+      reject(new Error(parsed?.message || t('upload.failedHttp', { status: xhr.status })))
     }
 
     xhr.onerror = () => {
       signal?.removeEventListener('abort', handleAbort)
-      reject(new Error('网络错误，安装包上传中断。'))
+      reject(new Error(t('upload.networkError')))
     }
 
     xhr.onabort = () => {
       signal?.removeEventListener('abort', handleAbort)
-      reject(new DOMException(aborted ? '已取消上传。' : '上传已中止。', 'AbortError'))
+      reject(new DOMException(aborted ? t('upload.cancelledByUser') : t('upload.aborted'), 'AbortError'))
     }
 
     xhr.send(file)
@@ -144,18 +145,35 @@ export function fileSize(bytes: number) {
   return `${bytes} B`
 }
 
-const dateFormat = new Intl.DateTimeFormat('zh-CN', { dateStyle: 'medium', timeStyle: 'short' })
-const relativeFormat = new Intl.RelativeTimeFormat('zh-CN', { numeric: 'auto' })
+export function intlLocale() {
+  return i18n.resolvedLanguage === 'zh' ? 'zh-CN' : 'en-US'
+}
+
+const dateFormats = new Map<string, Intl.DateTimeFormat>()
+const relativeFormats = new Map<string, Intl.RelativeTimeFormat>()
 
 export function formatDate(seconds?: number) {
-  return seconds ? dateFormat.format(new Date(seconds * 1000)) : '—'
+  if (!seconds) return '—'
+  const locale = intlLocale()
+  let formatter = dateFormats.get(locale)
+  if (!formatter) {
+    formatter = new Intl.DateTimeFormat(locale, { dateStyle: 'medium', timeStyle: 'short' })
+    dateFormats.set(locale, formatter)
+  }
+  return formatter.format(seconds * 1000)
 }
 
 export function formatRelative(seconds?: number) {
   if (!seconds) return '—'
   const diff = seconds - Math.floor(Date.now() / 1000)
   const abs = Math.abs(diff)
-  if (abs < 60) return '刚刚'
+  if (abs < 60) return t('format.justNow')
+  const locale = intlLocale()
+  let relativeFormat = relativeFormats.get(locale)
+  if (!relativeFormat) {
+    relativeFormat = new Intl.RelativeTimeFormat(locale, { numeric: 'auto' })
+    relativeFormats.set(locale, relativeFormat)
+  }
   if (abs < 3600) return relativeFormat.format(Math.round(diff / 60), 'minute')
   if (abs < 86400) return relativeFormat.format(Math.round(diff / 3600), 'hour')
   if (abs < 86400 * 30) return relativeFormat.format(Math.round(diff / 86400), 'day')
@@ -163,14 +181,14 @@ export function formatRelative(seconds?: number) {
 }
 
 export function uploadSourceLabel(source?: string) {
-  if (!source || source === 'admin') return '管理员'
-  return `令牌 · ${source}`
+  if (!source || source === 'admin') return t('format.admin')
+  return t('format.tokenSource', { source })
 }
 
 export const projectTabs = [
-  { id: 'builds', path: '', label: '构建版本' },
-  { id: 'tokens', path: '/tokens', label: '上传令牌' },
-  { id: 'settings', path: '/settings', label: '项目设置' },
+  { id: 'builds', path: '', label: 'tabs.builds' },
+  { id: 'tokens', path: '/tokens', label: 'tabs.tokens' },
+  { id: 'settings', path: '/settings', label: 'tabs.settings' },
 ] as const
 
 export type ProjectTab = (typeof projectTabs)[number]['id']

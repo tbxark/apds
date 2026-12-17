@@ -8,6 +8,7 @@ import (
 
 	"github.com/tbxark/apds/internal/config"
 	"github.com/tbxark/apds/internal/pkg/database/ent"
+	"github.com/tbxark/apds/internal/pkg/database/ent/build"
 )
 
 func TestPlistRendersWellFormedXML(t *testing.T) {
@@ -38,5 +39,27 @@ func TestPlistRendersWellFormedXML(t *testing.T) {
 	}
 	if !bytes.Contains(out, []byte("a=1&amp;b=2")) {
 		t.Fatalf("URL is not XML-escaped:\n%s", out)
+	}
+}
+
+func TestUDIDLinkOnIOSDownloads(t *testing.T) {
+	for _, tc := range []struct {
+		platform build.Platform
+		base     string
+		want     bool
+	}{
+		{build.PlatformIos, "https://apps.example.org/demo/", true},
+		{build.PlatformAndroid, "https://apps.example.org/demo/", false},
+		{build.PlatformIos, "http://localhost:8899", false},
+	} {
+		r := New(config.Distribution{PublicBaseURL: tc.base})
+		html, err := r.Render(RenderOptions{Row: &ent.Build{Platform: tc.platform}, Lang: "zh"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if bytes.Contains(html, []byte("/udid")) != tc.want ||
+			(tc.want && !bytes.Contains(html, []byte(`href="https://apps.example.org/demo/udid"`))) {
+			t.Errorf("UDID link on %s at %s, want present = %t", tc.platform, tc.base, tc.want)
+		}
 	}
 }

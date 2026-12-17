@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
 import { CheckCircle2, CircleAlert, Info, X } from 'lucide-react'
+import { useTranslation } from 'react-i18next'
 import { Button } from '@/components/ui/button'
 import { cn } from '@/lib/utils'
 import { ToastContext } from './toast-context'
@@ -24,6 +25,7 @@ function announce(message: string) {
 }
 
 export function ToastProvider({ children }: { children: ReactNode }) {
+  const { t } = useTranslation()
   const [items, setItems] = useState<ToastItem[]>([])
   const [liveMessage, setLiveMessage] = useState('')
   const nextID = useRef(1)
@@ -89,13 +91,13 @@ export function ToastProvider({ children }: { children: ReactNode }) {
   return (
     <ToastContext.Provider value={value}>
       {children}
-      <p className="sr-only">通知提示</p>
+      <p className="sr-only">{t('toast.srHeading')}</p>
       <div className="sr-only" aria-live="polite" aria-atomic="true">{liveMessage}</div>
       <div
         ref={containerRef}
         {...({ popover: 'manual' } as Record<string, string>)}
         role="region"
-        aria-label="通知"
+        aria-label={t('toast.region')}
         className={cn(
           'apds-toast-popover fixed inset-auto right-4 bottom-4 left-4 z-50 flex flex-col items-end gap-2 sm:left-auto sm:w-96',
           items.length === 0 && 'pointer-events-none hidden',
@@ -113,7 +115,7 @@ export function ToastProvider({ children }: { children: ReactNode }) {
               item.tone === 'error' && 'border-destructive/40',
             )}
           >
-            {item.tone === 'success' ? <CheckCircle2 className="mt-0.5 size-4 shrink-0 text-emerald-600 dark:text-emerald-400" aria-hidden="true" /> : null}
+            {item.tone === 'success' ? <CheckCircle2 className="mt-0.5 size-4 shrink-0 text-success" aria-hidden="true" /> : null}
             {item.tone === 'error' ? <CircleAlert className="mt-0.5 size-4 shrink-0 text-destructive" aria-hidden="true" /> : null}
             {item.tone === 'info' ? <Info className="mt-0.5 size-4 shrink-0 text-muted-foreground" aria-hidden="true" /> : null}
             <p className="min-w-0 flex-1 leading-5 wrap-anywhere">{item.message}</p>
@@ -122,7 +124,7 @@ export function ToastProvider({ children }: { children: ReactNode }) {
               variant="ghost"
               size="icon-xs"
               className="-mr-1 shrink-0 text-muted-foreground hover:text-foreground"
-              aria-label="关闭通知"
+              aria-label={t('toast.dismiss')}
               onClick={() => dismiss(item.id)}
             >
               <X className="size-3.5" />
