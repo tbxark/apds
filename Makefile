@@ -47,7 +47,7 @@ INTERNAL_TOOLS  ?= $(GO) run -tags spheretools
 	build build/all web/build web/lint clean \
 	codegen-check codegen-baseline codegen-verify \
 	gen/wire gen/conf gen/deps gen/db gen/proto gen/all \
-	build/docker build/multi-docker \
+	build/docker build/multi-docker deploy \
 	run run/race deps-update tidy test lint fmt check \
 	install install/codegen init help
 
@@ -141,6 +141,12 @@ build/multi-docker: ## Build multi-arch docker image
 		--push \
 		--provenance=false \
 		--build-arg BUILD_VERSION=$(BUILD_VER)
+
+# ---------- Deploy ----------
+# Settings and secrets come from .env (see .env.example); override the file
+# with DEPLOY_ENV_FILE=<path> or individual variables on the command line.
+deploy: ## Build and deploy to a remote host as a systemd user service (reads .env)
+	./scripts/deploy.sh
 
 # ---------- Tools ----------
 run: ## Run the application

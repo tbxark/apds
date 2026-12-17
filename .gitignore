@@ -164,6 +164,9 @@ fabric.properties
 /api/
 /internal/pkg/database/ent/
 /config.json
+/.env
+/.env.*
+!/.env.example
 /config_gen.json
 go.work.sum
 /code_review

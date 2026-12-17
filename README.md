@@ -47,6 +47,8 @@ Use the token for the package's project. APDS checks the platform and the identi
 
 Run `make build` for a server with the console embedded and a separate CLI binary. For a container, create `config.json` and run `docker compose up --build -d`. Keep the database and package files on a persistent volume and use one server instance per database and storage directory.
 
+To deploy to a Linux host over SSH as a systemd user service, copy `.env.example` to `.env`, fill in the host and public URL, and run `make deploy`. The first deploy also needs `APDS_ADMIN_PASSWORD` to write the remote `config.json`; later deploys keep that file and roll back automatically if the health check fails.
+
 Serve the administrator console and its API on the same HTTPS origin. Forward `/auth`, `/v1`, `/get`, `/p`, `/icons`, `/files`, and `/uploads` to APDS. Configure `distribution.public_base_url` and `distribution.fileserver.get_base` with HTTPS URLs reachable from the installing devices. Set `distribution.fileserver.put_base` to the upload URL reachable from the console and CLI. The proxy must allow bodies up to the configured upload limit. Configure it to omit query strings on `/get`, `/p`, `/icons`, and `/files` and to preserve APDS's `Cache-Control` headers. Use packages signed for the intended devices.
 
 The project-based model starts with a fresh database. If you have a pre-project development database, configure a new `distribution.database.path` and `distribution.storage.root_dir` for this version.

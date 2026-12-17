@@ -10,6 +10,8 @@
 /swagger
 /devops
 /config.json
+/.env
+/.env.*
 /config_gen.json
 /code_review
 /go.work

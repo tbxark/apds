@@ -2,10 +2,12 @@ package installpage
 
 import (
 	"bytes"
+	"encoding/xml"
 	"fmt"
 	"html/template"
 	"net/url"
 	"strings"
+	texttemplate "text/template"
 	"time"
 
 	"rsc.io/qr"
@@ -21,7 +23,7 @@ type Renderer struct {
 	logoURL  string
 	page     *template.Template
 	empty    *template.Template
-	plist    *template.Template
+	plist    *texttemplate.Template
 	password *template.Template
 }
 
@@ -31,7 +33,7 @@ func New(conf config.Distribution) *Renderer {
 		logoURL:  conf.InstallPage.LogoURL,
 		page:     template.Must(template.New("page").Parse(pageTemplate)),
 		empty:    template.Must(template.New("empty").Parse(emptyTemplate)),
-		plist:    template.Must(template.New("plist").Parse(plistTemplate)),
+		plist:    texttemplate.Must(texttemplate.New("plist").Parse(plistTemplate)),
 		password: template.Must(template.New("password").Parse(passwordTemplate)),
 	}
 }
@@ -253,12 +255,18 @@ func (r *Renderer) Password(name, platform string, failed bool, lang string) ([]
 func (r *Renderer) Plist(row *ent.Build, ipaURL string) ([]byte, error) {
 	var buf bytes.Buffer
 	err := r.plist.Execute(&buf, map[string]string{
-		"URL":     ipaURL,
-		"Title":   row.AppTitle,
-		"Bundle":  row.BundleID,
-		"Version": row.BundleVersion,
+		"URL":     xmlEscape(ipaURL),
+		"Title":   xmlEscape(row.AppTitle),
+		"Bundle":  xmlEscape(row.BundleID),
+		"Version": xmlEscape(row.BundleVersion),
 	})
 	return buf.Bytes(), err
+}
+
+func xmlEscape(s string) string {
+	var b strings.Builder
+	_ = xml.EscapeText(&b, []byte(s))
+	return b.String()
 }
 
 func HumanSize(size int64) string {
