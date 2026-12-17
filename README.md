@@ -1,4 +1,4 @@
-# APDS
+# <img src="web/public/assets/apds.svg" width="36" height="36" alt="" align="top"> APDS
 
 APDS is a self-hosted service for distributing iOS and Android builds. Register an app in the management console, upload from the browser or CLI, and share the installation link for that version.
 

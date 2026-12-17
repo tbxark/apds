@@ -2,7 +2,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
 import {
   Apple, Check, ChevronLeft, ChevronRight, CircleAlert, Copy,
-  Globe2, Languages, Loader2, LockKeyhole, Package, Smartphone,
+  Globe2, Languages, Loader2, LockKeyhole, Smartphone,
 } from 'lucide-react'
 import type { LucideIcon } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
@@ -30,9 +30,7 @@ import type { Project, UploadProgress } from './console'
 export function Brand() {
   return (
     <span className="inline-flex items-center gap-2.5">
-      <span className="grid size-8 place-items-center rounded-lg bg-primary text-primary-foreground shadow-xs">
-        <Package className="size-5" aria-hidden="true" />
-      </span>
+      <img src="/assets/apds.svg" width="32" height="32" alt="" />
       <span className="text-lg leading-none font-bold tracking-[-0.04em]">APDS</span>
     </span>
   )

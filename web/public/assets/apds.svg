@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <title>APDS</title>
+  <defs>
+    <linearGradient id="teal" x1="0" y1="0" x2="0.8" y2="1">
+      <stop stop-color="#098777"/>
+      <stop offset="1" stop-color="#006156"/>
+    </linearGradient>
+  </defs>
+  <rect width="64" height="64" rx="14" fill="url(#teal)"/>
+  <g fill="#fff">
+    <rect x="11" y="11" width="19" height="19" rx="4.5"/>
+    <rect x="34" y="11" width="19" height="19" rx="4.5" transform="rotate(12 43.5 20.5)"/>
+    <rect x="11" y="34" width="19" height="19" rx="4.5"/>
+  </g>
+  <path d="M43.5 37v14m-7-7 7 7 7-7" fill="none" stroke="#74F8B3" stroke-width="6" stroke-linecap="round" stroke-linejoin="round"/>
+</svg>
