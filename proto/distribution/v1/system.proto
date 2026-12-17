@@ -16,6 +16,14 @@ service SystemService {
   rpc TriggerSystemSweep(TriggerSystemSweepRequest) returns (TriggerSystemSweepResponse) {
     option (google.api.http) = {post: "/v1/system/sweep"};
   }
+  // 扫描包存储并与数据库比对，只读。
+  rpc GetStorageAudit(GetStorageAuditRequest) returns (GetStorageAuditResponse) {
+    option (google.api.http) = {get: "/v1/system/storage"};
+  }
+  // 删除审计列出的孤儿文件。
+  rpc CleanupStorageOrphans(CleanupStorageOrphansRequest) returns (CleanupStorageOrphansResponse) {
+    option (google.api.http) = {post: "/v1/system/storage/cleanup"};
+  }
 }
 
 message GetSystemSettingsRequest {}
@@ -59,4 +67,26 @@ message TriggerSystemSweepRequest {}
 message TriggerSystemSweepResponse {
   int64 removed_pending_builds = 1;
   int64 removed_expired_sessions = 2;
+}
+
+message GetStorageAuditRequest {}
+
+message GetStorageAuditResponse {
+  int64 scanned_files = 1;
+  int64 scanned_bytes = 2;
+  // builds/<upload_id>/ 下没有任何构建或暂存上传引用、且超过宽限期的文件。
+  int64 orphan_files = 3;
+  int64 orphan_bytes = 4;
+  // 不在 builds/<upload_id>/ 布局内的文件；只报告，从不删除。
+  int64 unrecognized_files = 5;
+  // 已发布但包文件缺失的构建总数，以及其中最多 100 个 upload_id。
+  int64 missing_builds = 6;
+  repeated string missing_upload_ids = 7;
+}
+
+message CleanupStorageOrphansRequest {}
+
+message CleanupStorageOrphansResponse {
+  int64 removed_files = 1;
+  int64 removed_bytes = 2;
 }

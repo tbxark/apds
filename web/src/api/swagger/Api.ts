@@ -64,6 +64,11 @@ export interface Distributionv1CleanupProjectBuildsResponse {
   removed_count?: number;
 }
 
+export interface Distributionv1CleanupStorageOrphansResponse {
+  removed_bytes?: number;
+  removed_files?: number;
+}
+
 export interface Distributionv1CreateBuildUploadRequest {
   file_name?: string;
   /** Optional for administrator quick uploads; required when uploading into a specific project. A CLI token identifies its own project. */
@@ -142,6 +147,19 @@ export interface Distributionv1GetBuildProvisionResponse {
 export interface Distributionv1GetBuildResponse {
   build?: Distributionv1Build;
   install_url?: string;
+}
+
+export interface Distributionv1GetStorageAuditResponse {
+  /** 已发布但包文件缺失的构建总数，以及其中最多 100 个 upload_id。 */
+  missing_builds?: number;
+  missing_upload_ids?: string[];
+  orphan_bytes?: number;
+  /** builds/<upload_id>/ 下没有任何构建或暂存上传引用、且超过宽限期的文件。 */
+  orphan_files?: number;
+  scanned_bytes?: number;
+  scanned_files?: number;
+  /** 不在 builds/<upload_id>/ 布局内的文件；只报告，从不删除。 */
+  unrecognized_files?: number;
 }
 
 export interface Distributionv1GetSystemOverviewResponse {
@@ -375,6 +393,19 @@ export interface HttpzDataResponseDistributionv1CleanupProjectBuildsResponse {
   success?: boolean;
 }
 
+export interface HttpzDataResponseDistributionv1CleanupStorageOrphansResponse {
+  /**
+   * Code is an optional application-specific code for a successful result.
+   * WithJson never sets it, so it is omitted unless a handler that builds
+   * the envelope itself fills it in.
+   * @default 0
+   */
+  code?: number;
+  data?: Distributionv1CleanupStorageOrphansResponse;
+  /** @default true */
+  success?: boolean;
+}
+
 export interface HttpzDataResponseDistributionv1CreateBuildUploadResponse {
   /**
    * Code is an optional application-specific code for a successful result.
@@ -475,6 +506,19 @@ export interface HttpzDataResponseDistributionv1GetBuildResponse {
    */
   code?: number;
   data?: Distributionv1GetBuildResponse;
+  /** @default true */
+  success?: boolean;
+}
+
+export interface HttpzDataResponseDistributionv1GetStorageAuditResponse {
+  /**
+   * Code is an optional application-specific code for a successful result.
+   * WithJson never sets it, so it is omitted unless a handler that builds
+   * the envelope itself fills it in.
+   * @default 0
+   */
+  code?: number;
+  data?: Distributionv1GetStorageAuditResponse;
   /** @default true */
   success?: boolean;
 }
@@ -745,6 +789,12 @@ export type SystemOverviewListData =
 
 export type SystemSettingsListData =
   HttpzDataResponseDistributionv1GetSystemSettingsResponse;
+
+export type SystemStorageListData =
+  HttpzDataResponseDistributionv1GetStorageAuditResponse;
+
+export type SystemStorageCleanupCreateData =
+  HttpzDataResponseDistributionv1CleanupStorageOrphansResponse;
 
 export type SystemSweepCreateData =
   HttpzDataResponseDistributionv1TriggerSystemSweepResponse;
@@ -1519,6 +1569,44 @@ export class Api<SecurityDataType extends unknown> {
       this.http.request<SystemSettingsListData, HttpzErrorResponse>({
         path: `/v1/system/settings`,
         method: "GET",
+        secure: true,
+        type: ContentType.Json,
+        format: "json",
+        ...params,
+      }),
+
+    /**
+     * @description 扫描包存储并与数据库比对，只读。
+     *
+     * @tags distribution.v1, distribution.v1.SystemService
+     * @name SystemStorageList
+     * @summary GetStorageAudit
+     * @request GET:/v1/system/storage
+     * @secure
+     */
+    systemStorageList: (params: RequestParams = {}) =>
+      this.http.request<SystemStorageListData, HttpzErrorResponse>({
+        path: `/v1/system/storage`,
+        method: "GET",
+        secure: true,
+        type: ContentType.Json,
+        format: "json",
+        ...params,
+      }),
+
+    /**
+     * @description 删除审计列出的孤儿文件。
+     *
+     * @tags distribution.v1, distribution.v1.SystemService
+     * @name SystemStorageCleanupCreate
+     * @summary CleanupStorageOrphans
+     * @request POST:/v1/system/storage/cleanup
+     * @secure
+     */
+    systemStorageCleanupCreate: (params: RequestParams = {}) =>
+      this.http.request<SystemStorageCleanupCreateData, HttpzErrorResponse>({
+        path: `/v1/system/storage/cleanup`,
+        method: "POST",
         secure: true,
         type: ContentType.Json,
         format: "json",

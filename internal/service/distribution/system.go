@@ -55,6 +55,30 @@ func (s *Service) TriggerSystemSweep(ctx context.Context, _ *distributionv1.Trig
 	}, nil
 }
 
+func (s *Service) GetStorageAudit(ctx context.Context, _ *distributionv1.GetStorageAuditRequest) (*distributionv1.GetStorageAuditResponse, error) {
+	audit, err := s.uc.AuditStorage(ctx)
+	if err != nil {
+		return nil, mapBuild(err)
+	}
+	return &distributionv1.GetStorageAuditResponse{
+		ScannedFiles:      audit.ScannedFiles,
+		ScannedBytes:      audit.ScannedBytes,
+		OrphanFiles:       int64(len(audit.Orphans)),
+		OrphanBytes:       audit.OrphanBytes,
+		UnrecognizedFiles: audit.Unrecognized,
+		MissingBuilds:     audit.MissingTotal,
+		MissingUploadIds:  audit.Missing,
+	}, nil
+}
+
+func (s *Service) CleanupStorageOrphans(ctx context.Context, _ *distributionv1.CleanupStorageOrphansRequest) (*distributionv1.CleanupStorageOrphansResponse, error) {
+	files, bytes, err := s.uc.RemoveOrphans(ctx)
+	if err != nil {
+		return nil, mapBuild(err)
+	}
+	return &distributionv1.CleanupStorageOrphansResponse{RemovedFiles: files, RemovedBytes: bytes}, nil
+}
+
 func systemSettings(conf config.Distribution) *distributionv1.GetSystemSettingsResponse {
 	return &distributionv1.GetSystemSettingsResponse{
 		Version:                       config.BuildVersion,

@@ -167,6 +167,14 @@ Sessions, upload tokens and project passwords come back with the database. Downl
 
 `make deploy` rolls the binaries and `config.json` back when the health check fails, but not the database. To go back to an older version after a new one has started, restore the backup from step 1 together with the older binaries. Do not point an older server at a database a newer one has migrated.
 
+### Storage health
+
+Open **Settings → Storage health** and press **Check storage** to compare the files on disk with the database. The check changes nothing. It reports:
+
+- **Orphan files**: files under `builds/<id>/` that no build or pending upload uses and that are more than an hour old, typically left by a crash or a failed delete. **Remove orphan files** deletes them after a confirmation. This is the only way they are deleted; the periodic sweep just writes a warning to the log.
+- **Other files**: anything outside the `builds/<id>/` layout. They are counted and never removed.
+- **Builds with a missing package**: published builds whose package file is gone. Delete those builds from their project, or restore the files from a backup.
+
 ## Projects and access
 
 Create a project with a platform and an app identifier: the Android package name or the iOS bundle identifier of the built app. Each platform and identifier pair is unique. Choose public downloads, or set a project password, before you issue upload tokens or upload a build.

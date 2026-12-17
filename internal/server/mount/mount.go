@@ -150,7 +150,7 @@ func (a *App) stop() error {
 }
 
 func (a *App) sweep(ctx context.Context) {
-	a.uc.Sweep(ctx)
+	a.cleanup(ctx)
 	ticker := time.NewTicker(time.Duration(a.conf.Sweep.IntervalSeconds) * time.Second)
 	defer ticker.Stop()
 	for {
@@ -158,9 +158,16 @@ func (a *App) sweep(ctx context.Context) {
 		case <-ctx.Done():
 			return
 		case <-ticker.C:
-			a.uc.Sweep(ctx)
+			a.cleanup(ctx)
 		}
 	}
+}
+
+// cleanup removes expired pending uploads and sessions, then reports, without
+// removing, files the database does not account for.
+func (a *App) cleanup(ctx context.Context) {
+	a.uc.Sweep(ctx)
+	a.uc.ReportStorage(ctx)
 }
 
 func (a *App) warnDeployment() {

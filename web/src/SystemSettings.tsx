@@ -13,6 +13,7 @@ import { useOverview, useSystemSettings } from './useRequest'
 import { errorMessage, fileSize } from './console'
 import { useToast } from './toast-context'
 import { CopyField, ErrorAlert, LoadingState, Metrics } from './ui'
+import StorageHealth from './StorageHealth'
 
 export default function SystemSettings({ client }: { client: Api<never> }) {
   const { t } = useTranslation()
@@ -85,6 +86,7 @@ export default function SystemSettings({ client }: { client: Api<never> }) {
 
       {settings ? (
         <div className="grid gap-5 lg:grid-cols-2">
+          <StorageHealth client={client} />
           <Card className="lg:col-span-2">
             <CardHeader>
               <CardTitle role="heading" aria-level={2} className="flex items-center gap-2">
