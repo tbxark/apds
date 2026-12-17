@@ -12,7 +12,7 @@ import { useOverview } from './useRequest'
 import { authRequest, errorMessage, projectTab, useColorScheme } from './console'
 import type { Project, ProjectFilters } from './console'
 import { ToastProvider } from './toast'
-import { Brand, ErrorAlert, LanguageSwitch, LoadingState } from './ui'
+import { Brand, ErrorAlert, Footer, GitHubMark, LanguageSwitch, LoadingState } from './ui'
 
 const ProjectGrid = lazy(() => import('./ProjectGrid').catch(pageLoadFailed))
 const ProjectDetail = lazy(() => import('./ProjectDetail').catch(pageLoadFailed))
@@ -175,16 +175,9 @@ function Login({ onLogin, initialError }: { onLogin: () => void; initialError: s
             {error ? <ErrorAlert message={error} /> : null}
           </CardContent>
         </Card>
+        <Footer />
       </div>
     </main>
-  )
-}
-
-function GitHubMark() {
-  return (
-    <svg viewBox="0 0 16 16" fill="currentColor" aria-hidden="true">
-      <path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82a7.6 7.6 0 0 1 4 0c1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.01 8.01 0 0 0 16 8c0-4.42-3.58-8-8-8Z" />
-    </svg>
   )
 }
 
@@ -241,7 +234,7 @@ function Console({ client, signOut }: { client: Api<never>; signOut: () => Promi
   }
 
   return (
-    <div className="min-h-dvh bg-background">
+    <div className="flex min-h-dvh flex-col bg-background">
       <header className="sticky top-0 z-30 border-b bg-card/95 backdrop-blur-md">
         <div className="mx-auto flex min-h-15 w-full max-w-7xl flex-wrap items-center gap-x-4 gap-y-1 px-4 py-2 sm:px-6 md:gap-x-7 lg:px-10">
           <a className="flex shrink-0 rounded-lg" href="#projects" aria-label={t('nav.home')}><Brand /></a>
@@ -284,7 +277,7 @@ function Console({ client, signOut }: { client: Api<never>; signOut: () => Promi
           </div>
         </div>
       </header>
-      <main className="mx-auto w-full max-w-7xl px-4 pt-5 pb-12 sm:px-6 sm:pt-7 lg:px-10">
+      <main className="mx-auto w-full max-w-7xl flex-1 px-4 pt-5 pb-12 sm:px-6 sm:pt-7 lg:px-10">
         {sessionError ? <div className="mb-4"><ErrorAlert message={sessionError} /></div> : null}
         {!isSettings && projects && projectError ? (
           <div className="mb-4"><ErrorAlert message={projectError} retry={refreshAll} /></div>
@@ -336,6 +329,7 @@ function Console({ client, signOut }: { client: Api<never>; signOut: () => Promi
           )}
         </Suspense>
       </main>
+      <Footer />
     </div>
   )
 }
