@@ -524,3 +524,85 @@ func verifyHMAC(body []byte, secret, got string) bool {
 	want := "sha256=" + hex.EncodeToString(mac.Sum(nil))
 	return hmac.Equal([]byte(want), []byte(got))
 }
+
+func TestProvisionDevicesFromStagedUpload(t *testing.T) {
+	base, stop := startServer(t, t.TempDir())
+	defer stop()
+	admin := browser(t)
+	anonymous := browser(t)
+	assertHTTP(t, admin, "POST", base+"/auth/login", adminLogin, 204)
+
+	ipa := filepath.Join(t.TempDir(), "AdHoc.ipa")
+	writeIPAWithProvision(t, ipa)
+	raw, err := os.ReadFile(ipa)
+	if err != nil {
+		t.Fatal(err)
+	}
+	staged := createUpload(t, admin, base, "", "AdHoc.ipa", nil)
+	request(t, anonymous, "PUT", staged.URL, string(raw), 200, map[string]string{"Content-Type": "application/octet-stream"})
+
+	type provision struct {
+		Type    string   `json:"type"`
+		Name    string   `json:"name"`
+		Devices []string `json:"devices"`
+	}
+	want := []string{"00008030-001A2B3C4D5E802E", "A1B2C3D4E5F6A7B8C9D0E1F2A3B4C5D6E7F8A9B0"}
+	check := func(label string, got provision) {
+		t.Helper()
+		if got.Type != "ad-hoc" || got.Name != "Demo AdHoc" || strings.Join(got.Devices, ",") != strings.Join(want, ",") {
+			t.Fatalf("%s provision = %+v", label, got)
+		}
+	}
+
+	_, inspectBody := request(t, admin, "POST", base+"/v1/builds/uploads/"+staged.ID+"/inspect", "", 200, nil)
+	check("inspect", dataOf[struct {
+		Package struct {
+			Provision provision `json:"provision"`
+		} `json:"package"`
+	}](t, inspectBody).Package.Provision)
+
+	assertHTTP(t, admin, "POST", base+"/v1/builds/uploads/"+staged.ID+"/finalize", jsonBody(t, map[string]any{
+		"create_project": map[string]string{"name": "AdHoc Demo"},
+	}), 200)
+
+	_, provBody := request(t, admin, "GET", base+"/v1/builds/"+staged.ID+"/provision", "", 200, nil)
+	check("build", dataOf[struct {
+		Provision provision `json:"provision"`
+	}](t, provBody).Provision)
+
+	assertHTTP(t, anonymous, "GET", base+"/v1/builds/"+staged.ID+"/provision", "", 401)
+}
+
+func writeIPAWithProvision(t *testing.T, path string) {
+	t.Helper()
+	profile := `<?xml version="1.0" encoding="UTF-8"?>
+<plist version="1.0"><dict>
+<key>Name</key><string>Demo AdHoc</string>
+<key>ProvisionedDevices</key><array>
+<string>00008030-001A2B3C4D5E802E</string>
+<string>A1B2C3D4E5F6A7B8C9D0E1F2A3B4C5D6E7F8A9B0</string>
+</array>
+<key>Entitlements</key><dict><key>get-task-allow</key><false/></dict>
+</dict></plist>`
+	file, err := os.Create(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = file.Close() }()
+	zw := zip.NewWriter(file)
+	for _, entry := range []struct{ name, body string }{
+		{"Payload/Demo.app/Info.plist", samplePlist},
+		{"Payload/Demo.app/embedded.mobileprovision", "\x30\x82" + profile + "\x00"},
+	} {
+		w, err := zw.Create(entry.name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := w.Write([]byte(entry.body)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := zw.Close(); err != nil {
+		t.Fatal(err)
+	}
+}

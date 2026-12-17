@@ -7,6 +7,7 @@ import (
 
 	distributionv1 "github.com/tbxark/apds/api/distribution/v1"
 	"github.com/tbxark/apds/internal/biz/distribution"
+	"github.com/tbxark/apds/internal/pkg/apppackage"
 )
 
 var _ distributionv1.BuildServiceHTTPServer = (*Service)(nil)
@@ -48,6 +49,7 @@ func (s *Service) InspectBuildUpload(ctx context.Context, req *distributionv1.In
 			BuildNumber:   res.BuildNumber,
 			FileSize:      res.FileSize,
 			IconDataUrl:   res.IconDataURL,
+			Provision:     toProvision(res.Provision),
 		},
 		MatchedProject: s.toUploadProject(res.MatchedProject),
 		SuggestedSlug:  res.SuggestedSlug,
@@ -93,6 +95,27 @@ func (s *Service) GetBuild(ctx context.Context, req *distributionv1.GetBuildRequ
 	}
 	view, installURL := s.toBuild(row, s.tokenNamesForBuilds(ctx, row))
 	return &distributionv1.GetBuildResponse{Build: view, InstallUrl: installURL}, nil
+}
+
+func (s *Service) GetBuildProvision(ctx context.Context, req *distributionv1.GetBuildProvisionRequest) (*distributionv1.GetBuildProvisionResponse, error) {
+	provision, err := s.uc.Provision(ctx, req.GetUploadId())
+	if err != nil {
+		return nil, mapBuild(err)
+	}
+	return &distributionv1.GetBuildProvisionResponse{Provision: toProvision(provision)}, nil
+}
+
+func toProvision(p apppackage.Provision) *distributionv1.ProvisionProfile {
+	if !p.Present() {
+		return nil
+	}
+	return &distributionv1.ProvisionProfile{
+		Name:      p.Name,
+		Type:      p.Type,
+		TeamName:  p.TeamName,
+		ExpiresAt: unixTS(p.ExpiresAt),
+		Devices:   p.Devices,
+	}
 }
 
 func (s *Service) UpdateBuild(ctx context.Context, req *distributionv1.UpdateBuildRequest) (*distributionv1.UpdateBuildResponse, error) {

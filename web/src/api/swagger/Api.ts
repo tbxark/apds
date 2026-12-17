@@ -127,6 +127,10 @@ export interface Distributionv1FinalizeBuildUploadResponse {
   project_created?: boolean;
 }
 
+export interface Distributionv1GetBuildProvisionResponse {
+  provision?: Distributionv1ProvisionProfile;
+}
+
 export interface Distributionv1GetBuildResponse {
   build?: Distributionv1Build;
   install_url?: string;
@@ -195,6 +199,8 @@ export interface Distributionv1PackagePreview {
   /** 提取出的 PNG 图标 data URL；无图标时为空。 */
   icon_data_url?: string;
   platform?: Distributionv1Platform;
+  /** iOS 包内嵌描述文件信息；无描述文件时为空。 */
+  provision?: Distributionv1ProvisionProfile;
 }
 
 export interface Distributionv1Project {
@@ -216,6 +222,17 @@ export interface Distributionv1Project {
   updated_at?: TimestamppbTimestamp;
   webhook_secret_configured?: boolean;
   webhook_url?: string;
+}
+
+export interface Distributionv1ProvisionProfile {
+  /** 描述文件授权的设备 UDID。仅 ad-hoc 与 development 描述文件非空。 */
+  devices?: string[];
+  /** 描述文件过期时刻；未知时不设置。 */
+  expires_at?: TimestamppbTimestamp;
+  name?: string;
+  team_name?: string;
+  /** ad-hoc、development、enterprise 或 app-store。 */
+  type?: string;
 }
 
 export interface Distributionv1QuickCreateProjectInput {
@@ -416,6 +433,19 @@ export interface HttpzDataResponseDistributionv1FinalizeBuildUploadResponse {
    */
   code?: number;
   data?: Distributionv1FinalizeBuildUploadResponse;
+  /** @default true */
+  success?: boolean;
+}
+
+export interface HttpzDataResponseDistributionv1GetBuildProvisionResponse {
+  /**
+   * Code is an optional application-specific code for a successful result.
+   * WithJson never sets it, so it is omitted unless a handler that builds
+   * the envelope itself fills it in.
+   * @default 0
+   */
+  code?: number;
+  data?: Distributionv1GetBuildProvisionResponse;
   /** @default true */
   success?: boolean;
 }
@@ -673,6 +703,9 @@ export type BuildsDeleteData =
 
 export type BuildsPartialUpdateData =
   HttpzDataResponseDistributionv1UpdateBuildResponse;
+
+export type BuildsProvisionListData =
+  HttpzDataResponseDistributionv1GetBuildProvisionResponse;
 
 export type BundlesLatestListData =
   HttpzDataResponseDistributionv1GetLatestBuildByBundleResponse;
@@ -1175,6 +1208,25 @@ export class Api<SecurityDataType extends unknown> {
         path: `/v1/builds/${uploadId}`,
         method: "PATCH",
         body: request,
+        secure: true,
+        type: ContentType.Json,
+        format: "json",
+        ...params,
+      }),
+
+    /**
+     * @description 读取构建内嵌的描述文件信息（含 ad hoc 设备 UDID 列表，仅管理员）。无描述文件时 provision 为空。
+     *
+     * @tags distribution.v1, distribution.v1.BuildService
+     * @name BuildsProvisionList
+     * @summary GetBuildProvision
+     * @request GET:/v1/builds/{upload_id}/provision
+     * @secure
+     */
+    buildsProvisionList: (uploadId: string, params: RequestParams = {}) =>
+      this.http.request<BuildsProvisionListData, HttpzErrorResponse>({
+        path: `/v1/builds/${uploadId}/provision`,
+        method: "GET",
         secure: true,
         type: ContentType.Json,
         format: "json",

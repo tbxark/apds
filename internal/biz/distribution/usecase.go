@@ -291,6 +291,7 @@ func (u *Usecase) finalizeLocked(ctx context.Context, uploadID, notes string) (*
 		SetBuildNumber(parsed.BuildNumber).
 		SetReleaseNotes(notes).
 		SetIconKey(iconKey).
+		SetProvision(parsed.Provision).
 		SetFileSize(file.Size).
 		SetReadyAt(time.Now().Unix()).
 		Save(ctx)
@@ -358,6 +359,19 @@ func (u *Usecase) parsePackage(ctx context.Context, reader io.ReaderAt, size int
 
 func (u *Usecase) Get(ctx context.Context, uploadID string) (*ent.Build, error) {
 	return u.byUploadID(ctx, uploadID)
+}
+
+// Provision returns the provisioning profile stored with a ready build.
+// It exposes device UDIDs, so it is restricted to administrators.
+func (u *Usecase) Provision(ctx context.Context, uploadID string) (apppackage.Provision, error) {
+	if !RequestUploadActor(ctx).Admin {
+		return apppackage.Provision{}, ErrForbidden
+	}
+	row, err := u.byUploadID(ctx, uploadID)
+	if err != nil {
+		return apppackage.Provision{}, err
+	}
+	return row.Provision, nil
 }
 
 func (u *Usecase) GetInstallable(ctx context.Context, uploadID string) (*ent.Build, error) {

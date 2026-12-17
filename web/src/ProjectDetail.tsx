@@ -20,8 +20,9 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { Textarea } from '@/components/ui/textarea'
 import { Distributionv1BuildStatus } from './api/swagger/Api'
+import { ProvisionPanel } from './ProvisionPanel'
 import type {
-  Api, Distributionv1GetBuildResponse, Distributionv1TestProjectWebhookResponse, Distributionv1Token,
+  Api, Distributionv1GetBuildResponse, Distributionv1ProvisionProfile, Distributionv1TestProjectWebhookResponse, Distributionv1Token,
 } from './api/swagger/Api'
 import {
   errorMessage, fileSize, formatDate, formatRelative, formatVersion,
@@ -546,6 +547,17 @@ function BuildDetailModal({
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const [savedNotice, setSavedNotice] = useState(false)
+  const [provision, setProvision] = useState<Distributionv1ProvisionProfile>()
+  const isReadyIOS = build?.platform === platforms.ios && build.status === Distributionv1BuildStatus.BuildStatusBUILDSTATUSREADY
+
+  useEffect(() => {
+    if (!uploadId || !isReadyIOS) return
+    let cancelled = false
+    client.v1.buildsProvisionList(uploadId)
+      .then(({ data }) => { if (!cancelled) setProvision(data.data?.provision) })
+      .catch(() => { if (!cancelled) setProvision(undefined) })
+    return () => { cancelled = true }
+  }, [client, uploadId, isReadyIOS])
 
   async function saveNotes(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
@@ -600,6 +612,8 @@ function BuildDetailModal({
             <dd className="mt-0.5 text-foreground tabular-nums">{formatDate(build?.ready_at?.seconds)}</dd>
           </div>
         </dl>
+
+        {provision ? <ProvisionPanel provision={provision} /> : null}
 
         {entry.install_url ? (
           <div className="flex flex-col items-center gap-4 rounded-xl border bg-muted/25 p-4 sm:flex-row">

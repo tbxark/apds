@@ -6,6 +6,8 @@ import (
 	"entgo.io/ent"
 	"entgo.io/ent/schema/field"
 	"entgo.io/ent/schema/index"
+
+	"github.com/tbxark/apds/internal/pkg/apppackage"
 )
 
 // StagedUpload stores an administrator quick-upload artifact before it is bound
@@ -49,6 +51,8 @@ func (StagedUpload) Fields() []ent.Field {
 		field.String("build_number").
 			Default("").
 			Validate(validateParsedText(64)),
+		field.JSON("provision", apppackage.Provision{}).
+			Optional(),
 		field.Int64("file_size").
 			Default(0),
 		field.Int64("created_at").

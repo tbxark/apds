@@ -42,6 +42,11 @@ service BuildService {
     option (google.api.http) = {get: "/v1/builds/{upload_id}"};
   }
 
+  // 读取构建内嵌的描述文件信息（含 ad hoc 设备 UDID 列表，仅管理员）。无描述文件时 provision 为空。
+  rpc GetBuildProvision(GetBuildProvisionRequest) returns (GetBuildProvisionResponse) {
+    option (google.api.http) = {get: "/v1/builds/{upload_id}/provision"};
+  }
+
   // 更新构建的更新日志。
   rpc UpdateBuild(UpdateBuildRequest) returns (UpdateBuildResponse) {
     option (google.api.http) = {
@@ -105,6 +110,20 @@ message PackagePreview {
   int64 file_size = 6;
   // 提取出的 PNG 图标 data URL；无图标时为空。
   string icon_data_url = 7;
+  // iOS 包内嵌描述文件信息；无描述文件时为空。
+  ProvisionProfile provision = 8;
+}
+
+// iOS 包内嵌的 embedded.mobileprovision 摘要。签名不做校验，仅供展示。
+message ProvisionProfile {
+  string name = 1;
+  // ad-hoc、development、enterprise 或 app-store。
+  string type = 2;
+  string team_name = 3;
+  // 描述文件过期时刻；未知时不设置。
+  google.protobuf.Timestamp expires_at = 4;
+  // 描述文件授权的设备 UDID。仅 ad-hoc 与 development 描述文件非空。
+  repeated string devices = 5;
 }
 
 // 极速上传匹配或自动创建后的项目摘要。
@@ -181,6 +200,17 @@ message GetBuildRequest {
 message GetBuildResponse {
   Build build = 1;
   string install_url = 2;
+}
+
+message GetBuildProvisionRequest {
+  string upload_id = 1 [
+    (sphere.binding.location) = BINDING_LOCATION_URI,
+    (buf.validate.field).string = {pattern: "^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"}
+  ];
+}
+
+message GetBuildProvisionResponse {
+  ProvisionProfile provision = 1;
 }
 
 message UpdateBuildRequest {

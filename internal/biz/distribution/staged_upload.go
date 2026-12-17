@@ -14,6 +14,7 @@ import (
 	"github.com/go-sphere/sphere/storage"
 	"github.com/go-sphere/sphere/storage/storageerr"
 	"github.com/google/uuid"
+	"github.com/tbxark/apds/internal/pkg/apppackage"
 	"github.com/tbxark/apds/internal/pkg/database/ent"
 	"github.com/tbxark/apds/internal/pkg/database/ent/build"
 	"github.com/tbxark/apds/internal/pkg/database/ent/project"
@@ -52,6 +53,7 @@ type InspectResult struct {
 	BuildNumber    string
 	FileSize       int64
 	IconDataURL    string
+	Provision      apppackage.Provision
 	MatchedProject *ent.Project
 	SuggestedSlug  string
 }
@@ -147,6 +149,7 @@ func (u *Usecase) InspectStagedUpload(ctx context.Context, uploadID string) (Ins
 		BuildNumber:    row.BuildNumber,
 		FileSize:       row.FileSize,
 		IconDataURL:    iconDataURL,
+		Provision:      row.Provision,
 		MatchedProject: matched,
 		SuggestedSlug:  suggestedSlug,
 	}, nil
@@ -304,6 +307,7 @@ func (u *Usecase) ensureStagedParsedLocked(ctx context.Context, row *ent.StagedU
 		SetBundleVersion(parsed.BundleVersion).
 		SetBuildNumber(parsed.BuildNumber).
 		SetIconKey(iconKey).
+		SetProvision(parsed.Provision).
 		SetFileSize(file.Size).
 		Save(ctx)
 	if err != nil {
@@ -332,6 +336,7 @@ func (u *Usecase) commitStagedBuild(ctx context.Context, staged *ent.StagedUploa
 		SetBuildNumber(staged.BuildNumber).
 		SetReleaseNotes(notes).
 		SetIconKey(staged.IconKey).
+		SetProvision(staged.Provision).
 		SetFileSize(staged.FileSize).
 		SetReadyAt(time.Now().Unix()).
 		Save(ctx)
@@ -401,6 +406,7 @@ func (u *Usecase) commitStagedProjectAndBuild(ctx context.Context, staged *ent.S
 		SetBuildNumber(staged.BuildNumber).
 		SetReleaseNotes(notes).
 		SetIconKey(staged.IconKey).
+		SetProvision(staged.Provision).
 		SetFileSize(staged.FileSize).
 		SetReadyAt(time.Now().Unix()).
 		Save(ctx)

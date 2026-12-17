@@ -33,6 +33,8 @@ type Info struct {
 	BundleVersion string
 	BuildNumber   string
 	IconPNG       []byte
+	// Provision is set for iOS packages that embed a provisioning profile.
+	Provision Provision
 }
 
 // Parse reads an iOS or Android package at path. platform is "ios" or "android".
@@ -136,12 +138,14 @@ func parseIPA(files []*zip.File) (Info, error) {
 	}
 	appDir := strings.TrimSuffix(chosen.Name, "Info.plist")
 	iconPNG := extractIPAIcon(files, appDir, iconPrefixes)
+	provision := readProvision(files, appDir)
 	return normalize(Info{
 		AppTitle:      title,
 		BundleID:      doc.ID,
 		BundleVersion: doc.Version,
 		BuildNumber:   doc.BuildNumber,
 		IconPNG:       iconPNG,
+		Provision:     provision,
 	})
 }
 

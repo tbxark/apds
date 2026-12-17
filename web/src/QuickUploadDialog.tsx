@@ -23,6 +23,7 @@ import {
 } from './console'
 import type { UploadProgress } from './console'
 import { AccessBadge, AppIcon, ErrorAlert, Modal, UploadStatus } from './ui'
+import { ProvisionTypeLabel } from './ProvisionPanel'
 import { ShareLinks } from './ShareLinks'
 
 interface PublishedResult {
@@ -369,6 +370,14 @@ export default function QuickUploadDialog({
                 {' · '}
                 {fileSize(state.inspected.package?.file_size ?? 0)}
               </p>
+              {state.inspected.package?.provision ? (
+                <p className="text-xs text-muted-foreground">
+                  <ProvisionTypeLabel type={state.inspected.package.provision.type} />
+                  {state.inspected.package.provision.devices?.length
+                    ? ` · ${t('provision.deviceCount')} ${state.inspected.package.provision.devices.length}`
+                    : ''}
+                </p>
+              ) : null}
             </div>
           </div>
 

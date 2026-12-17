@@ -12,6 +12,8 @@ import (
 	"entgo.io/ent/schema/edge"
 	"entgo.io/ent/schema/field"
 	"entgo.io/ent/schema/index"
+
+	"github.com/tbxark/apds/internal/pkg/apppackage"
 )
 
 const uuidV4Body = `[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}`
@@ -78,6 +80,9 @@ func (Build) Fields() []ent.Field {
 			Default("").
 			Validate(validateIconKey).
 			Comment("Optional extracted PNG icon key under storage root."),
+		field.JSON("provision", apppackage.Provision{}).
+			Optional().
+			Comment("Provisioning profile embedded in an iOS package; zero value when absent."),
 		field.Int64("download_count").
 			Default(0).
 			NonNegative().
