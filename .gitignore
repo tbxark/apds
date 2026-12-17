@@ -168,7 +168,6 @@ fabric.properties
 /.env
 /.env.*
 !/.env.example
-/config_gen.json
 go.work.sum
 /code_review
 /.agents/skills

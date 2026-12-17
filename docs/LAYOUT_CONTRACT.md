@@ -19,8 +19,7 @@ placeholder directories.
 - `internal/server/<transport>`: transport construction and route registration.
 - `internal/config`: configuration loading and provider fields.
 - `internal/pkg`: project-local adapters and infrastructure.
-- `cmd/app`: application assembly; Wire output is generated.
-- `cmd/tools`: project-local generation or documentation tools.
+- `cmd/server`: application assembly; Wire output is generated.
 - Wire output and any other generated artifact: generated code.
 
 Proto is the API source of truth. Constructor or provider changes must be

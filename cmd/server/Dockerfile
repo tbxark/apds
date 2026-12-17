@@ -28,6 +28,6 @@ FROM gcr.io/distroless/static
 ARG TARGETOS
 ARG TARGETARCH
 WORKDIR /app
-COPY --from=builder /app/build/${TARGETOS}_${TARGETARCH}/app /main
+COPY --from=builder /app/build/${TARGETOS}_${TARGETARCH}/server /main
 ENTRYPOINT ["/main"]
 CMD ["--config", "/config/config.json"]

@@ -12,7 +12,7 @@ make gen/dts
 npm --prefix web run dev
 ```
 
-In a second terminal, run `go run ./cmd/app --config ./config.json`. Vite proxies `/auth`, `/v1`, and `/uploads` to `http://localhost:8899` by default. To use a different Go listener, set `VITE_DEV_API_TARGET` in `web/.env.local` before starting Vite, and use the same origin in `distribution.fileserver.put_base` so the browser's upload requests also go through the proxy. For example:
+In a second terminal, run `go run ./cmd/server --config ./config.json`. Vite proxies `/auth`, `/v1`, and `/uploads` to `http://localhost:8899` by default. To use a different Go listener, set `VITE_DEV_API_TARGET` in `web/.env.local` before starting Vite, and use the same origin in `distribution.fileserver.put_base` so the browser's upload requests also go through the proxy. For example:
 
 ```dotenv
 VITE_DEV_API_TARGET=http://127.0.0.1:9000
@@ -26,4 +26,4 @@ Sign in with the deployment’s administrator account. Create a project for a pl
 
 Run `make build` to build `web/dist` and embed it in the `app` binary. `make build/docker` embeds the same assets in the container image. Start the server and open `/` on its HTTP listener. Set the public URLs in `distribution` to the browser-facing origin when deploying behind a reverse proxy.
 
-For a direct Go build, run `make web/build` followed by `go build -tags webembed ./cmd/app`. An untagged `go run ./cmd/app` serves the backend routes for Vite development.
+For a direct Go build, run `make web/build` followed by `go build -tags webembed ./cmd/server`. An untagged `go run ./cmd/server` serves the backend routes for Vite development.

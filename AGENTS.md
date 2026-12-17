@@ -2,12 +2,12 @@
 
 ## Project Structure
 
-APDS distributes iOS and Android builds. The Go server starts in `cmd/app/` and the CLI lives in `cmd/apds/`. HTTP routes are mounted in `internal/server/`. Distribution handlers live in `internal/service/distribution/`, with business logic in `internal/biz/distribution/`. Ent schemas are in `internal/pkg/database/schema/`, and protobuf contracts are in `proto/<domain>/v1/`. The React console lives in `web/src/`, with imported assets in `web/src/assets/` and static files in `web/public/`. Go tests sit alongside the code they cover.
+APDS distributes iOS and Android builds. The Go server starts in `cmd/server/` and the CLI lives in `cmd/apds/`. HTTP routes are mounted in `internal/server/`. Distribution handlers live in `internal/service/distribution/`, with business logic in `internal/biz/distribution/`. Ent schemas are in `internal/pkg/database/schema/`, and protobuf contracts are in `proto/<domain>/v1/`. The React console lives in `web/src/`, with imported assets in `web/src/assets/` and static files in `web/public/`. Go tests sit alongside the code they cover.
 
 ## Build and Local Development
 
 - Use the Go version in `go.mod` and Node 24, which CI uses. On a fresh checkout, run `make install`, `make gen/all`, and `make gen/conf` to install pinned tools, generate Go code, and create local configuration.
-- Run `go run ./cmd/app --config ./config.json` to start the backend. For the console, run `npm --prefix web ci --include=dev` and `npm --prefix web run dev` in a second terminal. Vite proxies API and upload requests to port 8899 by default.
+- Run `go run ./cmd/server --config ./config.json` to start the backend. For the console, run `npm --prefix web ci --include=dev` and `npm --prefix web run dev` in a second terminal. Vite proxies API and upload requests to port 8899 by default.
 - Run `make build` to compile the Go binaries and embed the production console. Run `make check` for dependency, lint, and test checks.
 
 ## Coding Style and Generation

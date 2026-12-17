@@ -2,7 +2,7 @@ services:
   app:
     build:
       context: .
-      dockerfile: cmd/app/Dockerfile
+      dockerfile: cmd/server/Dockerfile
     ports:
       - "8899:8899"
     # The ./var paths in config.json (database, uploads, logs) resolve against

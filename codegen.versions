@@ -18,7 +18,7 @@ PROTOC_GEN_ROUTE_VERSION=v0.0.3
 BUF_VERSION=v1.73.0
 PROTOC_GEN_GO_VERSION=v1.36.12
 
-# Other generators (swagger/**, cmd/app/wire_gen.go)
+# Other generators (swagger/**, cmd/server/wire_gen.go)
 SWAG_VERSION=v1.16.6
 WIRE_VERSION=v0.7.1
 

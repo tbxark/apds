@@ -22,7 +22,7 @@ make gen/dts
 Start the Go server and Vite in separate terminals:
 
 ```sh
-go run ./cmd/app --config ./config.json
+go run ./cmd/server --config ./config.json
 npm --prefix web run dev
 ```
 

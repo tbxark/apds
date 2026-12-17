@@ -21,7 +21,7 @@ BUILD_PLATFORMS ?= linux/amd64 linux/arm64
 # ---------- Docker Config ----------
 DOCKER_VER      ?= $(BUILD_TAG)_$(BUILD_TIME)
 DOCKER_IMAGE    ?= ghcr.io/tbxark/$(MODULE_NAME):${DOCKER_VER}
-DOCKER_FILE     ?= cmd/app/Dockerfile
+DOCKER_FILE     ?= cmd/server/Dockerfile
 
 # ---------- Go Build Config ----------
 LD_FLAGS        ?= -X $(MODULE)/internal/config.BuildVersion=$(BUILD_VER)
@@ -41,7 +41,6 @@ SWAG_CLI        ?= swag
 WIRE_CLI        ?= wire
 SPHERE_CLI      ?= sphere-cli
 GOLANGCI_LINT   ?= golangci-lint
-INTERNAL_TOOLS  ?= $(GO) run -tags spheretools
 
 .PHONY: \
 	build build/all web/build web/lint clean \
@@ -53,13 +52,13 @@ INTERNAL_TOOLS  ?= $(GO) run -tags spheretools
 
 # ---------- Build Tools ----------
 build: web/build ## Build binaries for the current architecture with the web console embedded
-	$(GO_BUILD) -tags webembed -o ./build/$(CURRENT_OS)_$(CURRENT_ARCH)/ ./cmd/app ./cmd/apds
+	$(GO_BUILD) -tags webembed -o ./build/$(CURRENT_OS)_$(CURRENT_ARCH)/ ./cmd/server ./cmd/apds
 
 build/%: web/build
 	$(eval PLATFORM = $(subst /, ,$*))
 	$(eval GOOS = $(word 1, $(PLATFORM)))
 	$(eval GOARCH = $(word 2, $(PLATFORM)))
-	GOOS=$(GOOS) GOARCH=$(GOARCH) $(GO_BUILD) -tags webembed -o ./build/$(subst /,_,$*)/ ./cmd/app ./cmd/apds
+	GOOS=$(GOOS) GOARCH=$(GOARCH) $(GO_BUILD) -tags webembed -o ./build/$(subst /,_,$*)/ ./cmd/server ./cmd/apds
 
 build/all: $(addprefix build/,$(BUILD_PLATFORMS)) ## Build for all supported platforms
 
@@ -80,11 +79,10 @@ clean: ## Clean gen code and build files
 	rm -rf ./build/*
 
 gen/wire: ## Generate wire code
-	cd cmd/app/ && $(WIRE_CLI) gen
+	cd cmd/server/ && $(WIRE_CLI) gen
 
-gen/conf: ## Generate example config; write config.json only if missing
-	$(INTERNAL_TOOLS) ./cmd/tools/config gen --output config_gen.json
-	@if [ ! -f config.json ]; then umask 077; cp config_gen.json config.json; chmod 600 config.json; fi
+gen/conf: ## Create config.json from config.example.json if missing
+	@if [ ! -f config.json ]; then umask 077; cp config.example.json config.json; chmod 600 config.json; fi
 
 # Refresh the buf dependencies in buf.lock. Run it deliberately and commit the
 # result: generation, `init` included, uses the committed lock as is.
@@ -150,10 +148,10 @@ deploy: ## Build and deploy to a remote host as a systemd user service (reads .e
 
 # ---------- Tools ----------
 run: ## Run the application
-	$(GO_RUN) $(MODULE)/cmd/app
+	$(GO_RUN) $(MODULE)/cmd/server
 
 run/race: ## Run the application with the race detector
-	$(GO_RUN_RACE) $(MODULE)/cmd/app
+	$(GO_RUN_RACE) $(MODULE)/cmd/server
 
 deps-update: ## Update direct Go dependencies
 	@deps="$$(GOWORK=off $(DIRECT_ORIGIN) $(GO) list -m -f '$(DIRECT_DEPS_TEMPLATE)' all)"; \

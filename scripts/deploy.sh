@@ -1,13 +1,13 @@
 #!/usr/bin/env bash
 # Build APDS and deploy it to a remote Linux host over SSH as a systemd --user
 # service. Re-runnable for updates: binaries are uploaded as timestamped
-# releases, the app/apds symlinks switch atomically, and the local deploy config
+# releases, the server/apds symlinks switch atomically, and the local deploy config
 # is copied to the host as config.json whenever it differs. A failed health
 # check rolls the symlinks and config.json back to the previous release.
 #
 # The deploy config is a file you write and keep out of git (config.deploy.json
 # by default; it holds the server's real paths, URLs and secrets). It is copied
-# as is, never generated or edited. See config_gen.json for every setting.
+# as is, never generated or edited. See config.example.json for every setting.
 #
 # Settings come from DEPLOY_ENV_FILE (default .env in the repository root; see
 # .env.example). Variables already set in the environment take precedence.
@@ -66,7 +66,7 @@ fi
 [[ -n "${DEPLOY_HOST:-}" ]] || die "DEPLOY_HOST is required (set it in $DEPLOY_ENV_FILE; see .env.example)"
 
 DEPLOY_CONFIG="${DEPLOY_CONFIG:-config.deploy.json}"
-[[ -f "$DEPLOY_CONFIG" ]] || die "deploy config $DEPLOY_CONFIG not found; write one (see config_gen.json for the settings) or set DEPLOY_CONFIG"
+[[ -f "$DEPLOY_CONFIG" ]] || die "deploy config $DEPLOY_CONFIG not found; write one (see config.example.json for the settings) or set DEPLOY_CONFIG"
 
 # Read the two values the script needs from the config. The file is not changed.
 CONFIG_INFO="$(python3 - "$DEPLOY_CONFIG" <<'PY'
@@ -145,11 +145,11 @@ mkdir -p "$TMP/bin"
 echo "building ${BUILD_VER} for ${GOOS}/${GOARCH}"
 CGO_ENABLED=0 GOOS="$GOOS" GOARCH="$GOARCH" GOWORK=off go build -trimpath -tags webembed \
   -ldflags "-X ${MODULE}/internal/config.BuildVersion=${BUILD_VER}" \
-  -o "$TMP/bin/" ./cmd/app ./cmd/apds
+  -o "$TMP/bin/" ./cmd/server ./cmd/apds
 
-APP_NAME="app-${RELEASE}-${GOOS}-${GOARCH}"
+SERVER_NAME="server-${RELEASE}-${GOOS}-${GOARCH}"
 CLI_NAME="apds-${RELEASE}-${GOOS}-${GOARCH}"
-cp "$TMP/bin/app" "$TMP/$APP_NAME"
+cp "$TMP/bin/server" "$TMP/$SERVER_NAME"
 cp "$TMP/bin/apds" "$TMP/$CLI_NAME"
 
 # ---------- Prepare remote directories ----------
@@ -165,7 +165,7 @@ Wants=network-online.target
 [Service]
 Type=simple
 WorkingDirectory=${DEPLOY_DIR}
-ExecStart=${DEPLOY_DIR}/app --config ${DEPLOY_DIR}/config.json
+ExecStart=${DEPLOY_DIR}/server --config ${DEPLOY_DIR}/config.json
 Restart=on-failure
 RestartSec=3
 LimitNOFILE=65536
@@ -177,7 +177,9 @@ printf '%s\n' "$UNIT_CONTENT" | ssh_run \
   "cat > '$DEPLOY_DIR/.${SERVICE_NAME}.service.tmp' && install -m 0644 '$DEPLOY_DIR/.${SERVICE_NAME}.service.tmp' \"\$HOME/.config/systemd/user/${SERVICE_NAME}.service\" && rm -f '$DEPLOY_DIR/.${SERVICE_NAME}.service.tmp'"
 
 # ---------- Upload binaries and switch symlinks atomically ----------
-PREV_APP="$(ssh_run "readlink '$DEPLOY_DIR/app' 2>/dev/null || true")"
+# Deploys before the rename used "app"; fall back to it so a failed first deploy
+# still rolls back to the old binary.
+PREV_SERVER="$(ssh_run "readlink '$DEPLOY_DIR/server' 2>/dev/null || readlink '$DEPLOY_DIR/app' 2>/dev/null || true")"
 PREV_CLI="$(ssh_run "readlink '$DEPLOY_DIR/apds' 2>/dev/null || true")"
 
 # ---------- Sync config.json ----------
@@ -196,17 +198,17 @@ mv -f .config.json.tmp config.json"
   CONFIG_CHANGED=1
 fi
 
-echo "uploading ${APP_NAME} and ${CLI_NAME}"
-upload_to "$TMP/$APP_NAME" ".${APP_NAME}.tmp"
+echo "uploading ${SERVER_NAME} and ${CLI_NAME}"
+upload_to "$TMP/$SERVER_NAME" ".${SERVER_NAME}.tmp"
 upload_to "$TMP/$CLI_NAME" ".${CLI_NAME}.tmp"
 
 ssh_run "set -e
 cd '$DEPLOY_DIR'
-chmod 755 '.${APP_NAME}.tmp' '.${CLI_NAME}.tmp'
-mv -f '.${APP_NAME}.tmp' '$APP_NAME'
+chmod 755 '.${SERVER_NAME}.tmp' '.${CLI_NAME}.tmp'
+mv -f '.${SERVER_NAME}.tmp' '$SERVER_NAME'
 mv -f '.${CLI_NAME}.tmp' '$CLI_NAME'
-ln -sfn '$APP_NAME' .app.next
-mv -Tf .app.next app
+ln -sfn '$SERVER_NAME' .server.next
+mv -Tf .server.next server
 ln -sfn '$CLI_NAME' .apds.next
 mv -Tf .apds.next apds
 "
@@ -222,16 +224,16 @@ if ! ssh_run "for i in \$(seq 1 40); do curl -fsS --max-time 2 '$HEALTH_URL' >/d
   echo "health check failed ($HEALTH_URL); rolling back" >&2
   ROLLBACK_CONFIG=0
 if [[ "$CONFIG_CHANGED" == "1" && -n "$REMOTE_CONFIG_SUM" ]]; then ROLLBACK_CONFIG=1; fi
-ssh_run bash -s -- "$DEPLOY_DIR" "$PREV_APP" "$PREV_CLI" "$SERVICE_NAME" "$ROLLBACK_CONFIG" <<'REMOTE' || true
+ssh_run bash -s -- "$DEPLOY_DIR" "$PREV_SERVER" "$PREV_CLI" "$SERVICE_NAME" "$ROLLBACK_CONFIG" <<'REMOTE' || true
 set -euo pipefail
-dir="$1"; prev_app="$2"; prev_cli="$3"; service="$4"; rollback_config="$5"
+dir="$1"; prev_server="$2"; prev_cli="$3"; service="$4"; rollback_config="$5"
 cd "$dir"
 if [[ "$rollback_config" == "1" ]]; then
   mv -f config.json.prev config.json
 fi
-if [[ -n "$prev_app" ]]; then
-  ln -sfn "$prev_app" .app.next
-  mv -Tf .app.next app
+if [[ -n "$prev_server" ]]; then
+  ln -sfn "$prev_server" .server.next
+  mv -Tf .server.next server
 fi
 if [[ -n "$prev_cli" ]]; then
   ln -sfn "$prev_cli" .apds.next
@@ -249,13 +251,15 @@ ssh_run bash -s -- "$DEPLOY_DIR" "$GOOS" "$GOARCH" "$KEEP_RELEASES" "$RELEASE" <
 set -euo pipefail
 dir="$1"; goos="$2"; goarch="$3"; keep="$4"; current="$5"
 cd "$dir"
-for prefix in app apds; do
+for prefix in server apds; do
   while IFS= read -r f; do
     [[ -z "$f" ]] && continue
     [[ "$f" == "${prefix}-${current}-${goos}-${goarch}" ]] && continue
     rm -f -- "$f"
   done < <(ls -1t "${prefix}"-*-"${goos}-${goarch}" 2>/dev/null | tail -n +"$((keep + 1))" || true)
 done
+# Remove the pre-rename "app" symlink and app-* releases.
+rm -f -- app app-*-"${goos}-${goarch}"
 REMOTE
 
 if [[ "$(ssh_run 'loginctl show-user "$(id -un)" -p Linger --value 2>/dev/null || true')" != "yes" ]]; then
@@ -263,5 +267,5 @@ if [[ "$(ssh_run 'loginctl show-user "$(id -un)" -p Linger --value 2>/dev/null |
 fi
 
 echo "deployed ${SERVICE_NAME} ${RELEASE} to ${DEPLOY_HOST}"
-echo "service: ${DEPLOY_DIR}/app -> ${APP_NAME}"
+echo "service: ${DEPLOY_DIR}/server -> ${SERVER_NAME}"
 echo "public:  ${PUBLIC_BASE_URL}"
