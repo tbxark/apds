@@ -129,13 +129,6 @@ const zh = {
     sweep: '立即清理过期上传',
     loading: '正在加载系统设置…',
     metrics: '运行指标',
-    dist: {
-      title: '分发地址',
-      desc: '供安装链接、CLI 与制品传输使用。',
-      publicBase: '公开安装地址',
-      uploadBase: '上传地址',
-      downloadBase: '文件下载地址',
-    },
     policy: {
       title: '上传与清理策略',
       maxUpload: '单次上传上限',

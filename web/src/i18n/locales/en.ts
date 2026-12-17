@@ -132,13 +132,6 @@ const en = {
     sweep: 'Clear expired uploads',
     loading: 'Loading system settings…',
     metrics: 'Metrics',
-    dist: {
-      title: 'Distribution URLs',
-      desc: 'Used by install links, the CLI, and artifact transfers.',
-      publicBase: 'Public install URL',
-      uploadBase: 'Upload URL',
-      downloadBase: 'File download URL',
-    },
     policy: {
       title: 'Upload and cleanup policy',
       maxUpload: 'Max upload size',

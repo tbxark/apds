@@ -3,16 +3,16 @@ import { useTranslation } from 'react-i18next'
 import { useState } from 'react'
 import type { ReactNode } from 'react'
 import {
-  Boxes, Download, HardDrive, Layers, Link2, Loader2, RefreshCw, Server, Trash2, UploadCloud,
+  Boxes, Download, HardDrive, Layers, Loader2, RefreshCw, Server, Trash2, UploadCloud,
 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
+import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { cn } from '@/lib/utils'
 import type { Api } from './api/swagger/Api'
 import { useOverview, useSystemSettings } from './useRequest'
 import { errorMessage, fileSize } from './console'
 import { useToast } from './toast-context'
-import { CopyField, ErrorAlert, LoadingState, Metrics } from './ui'
+import { ErrorAlert, LoadingState, Metrics } from './ui'
 import StorageHealth from './StorageHealth'
 
 export default function SystemSettings({ client }: { client: Api<never> }) {
@@ -87,22 +87,6 @@ export default function SystemSettings({ client }: { client: Api<never> }) {
       {settings ? (
         <div className="grid gap-5 lg:grid-cols-2">
           <StorageHealth client={client} />
-          <Card className="lg:col-span-2">
-            <CardHeader>
-              <CardTitle role="heading" aria-level={2} className="flex items-center gap-2">
-                <Link2 className="size-4 text-primary" />{t('settings.dist.title')}
-              </CardTitle>
-              <CardDescription>{t('settings.dist.desc')}</CardDescription>
-            </CardHeader>
-            <CardContent>
-              <dl className="divide-y">
-                <Setting label={t('settings.dist.publicBase')}><CopyField label={t('settings.dist.publicBase')} value={settings.public_base_url ?? ''} /></Setting>
-                <Setting label={t('settings.dist.uploadBase')}><CopyField label={t('settings.dist.uploadBase')} value={settings.upload_base_url ?? ''} /></Setting>
-                <Setting label={t('settings.dist.downloadBase')}><CopyField label={t('settings.dist.downloadBase')} value={settings.download_base_url ?? ''} /></Setting>
-              </dl>
-            </CardContent>
-          </Card>
-
           <Card>
             <CardHeader>
               <CardTitle role="heading" aria-level={2} className="flex items-center gap-2">
