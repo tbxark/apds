@@ -42,7 +42,7 @@ WIRE_CLI        ?= wire
 GOLANGCI_LINT   ?= golangci-lint
 
 .PHONY: \
-	build build/all web/build web/lint clean \
+	build build/all web/build web/lint web/test clean \
 	codegen-check codegen-baseline codegen-verify \
 	gen/wire gen/conf gen/deps gen/db gen/proto gen/all \
 	build/docker build/multi-docker deploy \
@@ -71,6 +71,9 @@ endif
 
 web/lint: ## Lint the console with its installed dependencies
 	npm --prefix web run lint
+
+web/test: ## Run the console tests with its installed dependencies
+	npm --prefix web run test
 
 # ---------- Generate Tools ----------
 clean: ## Clean gen code and build files

@@ -12,7 +12,7 @@ APDS distributes iOS and Android builds. The Go server starts in `cmd/server/` a
 
 ## Coding Style and Generation
 
-Run `make fmt` for Go and protobuf formatting. Use Go's standard tab indentation and match the console's two-space TypeScript indentation. Run `npm --prefix web run lint` for Oxlint. Edit source contracts and schemas, then regenerate their outputs. After distribution API changes, run `make gen/dts` to refresh the TypeScript client. Run `make codegen-check` and refresh `codegen.sha256` with `make codegen-baseline` when protobuf output changes intentionally.
+Run `make fmt` for Go and protobuf formatting. Use Go's standard tab indentation and match the console's two-space TypeScript indentation. Run `npm --prefix web run lint` for Oxlint and `npm --prefix web test` for the Vitest console tests (`*.test.ts(x)` beside the code, with shared helpers in `web/src/test/`). Edit source contracts and schemas, then regenerate their outputs. After distribution API changes, run `make gen/dts` to refresh the TypeScript client. Run `make codegen-check` and refresh `codegen.sha256` with `make codegen-baseline` when protobuf output changes intentionally.
 
 ## Testing
 

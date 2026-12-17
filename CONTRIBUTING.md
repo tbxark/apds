@@ -34,6 +34,7 @@ Run these before you open a pull request:
 ```sh
 make check
 make web/lint
+make web/test
 make codegen-check
 ```
 

@@ -48,6 +48,8 @@ jobs:
         run: make build
       - name: Lint console
         run: make web/lint
+      - name: Test console
+        run: make web/test
       - name: Check generated console client
         run: |
           make gen/dts
