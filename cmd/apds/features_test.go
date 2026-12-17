@@ -8,7 +8,6 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
-	"github.com/tbxark/apds/internal/config"
 	"image"
 	"image/color"
 	"image/png"
@@ -22,6 +21,8 @@ import (
 	"sync"
 	"testing"
 	"time"
+
+	"github.com/tbxark/apds/internal/config"
 )
 
 func TestManualBuildCleanup(t *testing.T) {
