@@ -10,6 +10,7 @@ import (
 	"io"
 	"path/filepath"
 	"strings"
+	"sync"
 	"time"
 	"unicode"
 	"unicode/utf8"
@@ -45,6 +46,9 @@ type Usecase struct {
 	files      *fileserver.FileServer
 	conf       config.Distribution
 	parseSlots chan struct{}
+	// pendingMu makes the pending-upload quota check and the insert that
+	// consumes it one step.
+	pendingMu sync.Mutex
 }
 
 func NewUsecase(db *database.Handle, store *ArtifactStore, files *fileserver.FileServer, conf config.Distribution) *Usecase {
@@ -103,6 +107,11 @@ func (u *Usecase) CreateUpload(ctx context.Context, projectID int64, fileName st
 		projectID = actor.ProjectID
 	} else if projectID == 0 {
 		return u.createStagedUpload(ctx, fileName)
+	}
+	u.pendingMu.Lock()
+	defer u.pendingMu.Unlock()
+	if err := u.checkPendingQuota(ctx, actor.TokenID); err != nil {
+		return UploadGrant{}, err
 	}
 	p, err := u.Project(ctx, projectID)
 	if err != nil {

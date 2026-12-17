@@ -21,7 +21,39 @@ const (
 	maxEntries       = 100000
 	maxManifestBytes = 8 << 20
 	maxResourceBytes = 64 << 20
+	// maxInfoPlistBytes bounds an iOS Info.plist. The plist decoder recurses
+	// once per nesting level, and the binary format also takes quadratic time
+	// in the depth: a plist at the 8 MiB manifest limit overflows the stack
+	// (a fatal error no recover can catch) or spins for minutes. Real
+	// Info.plist files are a few tens of KiB.
+	maxInfoPlistBytes = 256 << 10
+	// maxDirectoryBytes bounds how much of the ZIP central directory is read.
+	// zip.NewReader allocates a File for every entry before maxEntries can be
+	// checked, roughly 235 bytes each for a 47-byte directory record. Real
+	// packages with maxEntries entries use well under this.
+	maxDirectoryBytes = 24 << 20
 )
+
+var errDirectoryTooLarge = errors.New("package directory is too large")
+
+// directoryBudget fails reads once more than left bytes have been served. It
+// wraps the package only while zip.NewReader reads the central directory,
+// which makes the memory that call allocates proportional to a fixed budget.
+type directoryBudget struct {
+	io.ReaderAt
+	left int64
+}
+
+func (b *directoryBudget) ReadAt(p []byte, off int64) (int, error) {
+	if b.left < 0 {
+		return b.ReaderAt.ReadAt(p, off)
+	}
+	if int64(len(p)) > b.left {
+		return 0, errDirectoryTooLarge
+	}
+	b.left -= int64(len(p))
+	return b.ReaderAt.ReadAt(p, off)
+}
 
 var bundleID = regexp.MustCompile(`^[A-Za-z0-9._-]{1,256}$`)
 
@@ -38,10 +70,12 @@ type Info struct {
 
 // ParseReader reads only the ZIP directory and platform metadata entries.
 func ParseReader(reader io.ReaderAt, size int64, platform string) (Info, error) {
-	archive, err := zip.NewReader(reader, size)
+	budget := &directoryBudget{ReaderAt: reader, left: maxDirectoryBytes}
+	archive, err := zip.NewReader(budget, size)
 	if err != nil {
 		return Info{}, fmt.Errorf("open package: %w", err)
 	}
+	budget.left = -1 // entries are read through the same reader; lift the cap
 	if len(archive.File) > maxEntries {
 		return Info{}, errors.New("package has too many entries")
 	}
@@ -70,7 +104,7 @@ func parseIPA(files []*zip.File) (Info, error) {
 	if chosen == nil {
 		return Info{}, errors.New("ipa has no Info.plist")
 	}
-	raw, err := readEntry(chosen, maxManifestBytes)
+	raw, err := readEntry(chosen, maxInfoPlistBytes)
 	if err != nil {
 		return Info{}, err
 	}

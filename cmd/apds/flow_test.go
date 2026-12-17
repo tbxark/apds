@@ -423,6 +423,12 @@ func startServer(t *testing.T, dir string) (string, func()) {
 
 func startServerAt(t *testing.T, dir, address string) (string, func()) {
 	t.Helper()
+	return startServerWith(t, dir, address, nil)
+}
+
+// startServerWith starts a server whose configuration tune may adjust.
+func startServerWith(t *testing.T, dir, address string, tune func(*config.Distribution)) (string, func()) {
+	t.Helper()
 	base := "http://" + address
 	conf := config.Distribution{
 		Database:      config.DatabaseConfig{Path: filepath.Join(dir, "apds.db"), AutoMigrate: true, WorkerID: 1},
@@ -433,6 +439,9 @@ func startServerAt(t *testing.T, dir, address string) (string, func()) {
 		Admin:         config.AdminConfig{Username: "admin", PasswordHash: testAdminHash(t)},
 		InstallPage:   config.InstallPageConfig{Title: "Test"},
 		Sweep:         config.SweepConfig{Enabled: false, IntervalSeconds: 3600, PendingTTLSeconds: 86400},
+	}
+	if tune != nil {
+		tune(&conf)
 	}
 	if err := os.MkdirAll(conf.Storage.RootDir, 0o750); err != nil {
 		t.Fatal(err)

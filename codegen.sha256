@@ -1,6 +1,6 @@
 # module github.com/tbxark/apds
-41e1eb56ad13b4ea5b868bbb92efddf13bbb9f2b9b1d7b9e8da29ca744442ccb  api/distribution/v1/build.errors.pb.go
-2c5cacb2d40f0b47253e6402c997f9900725df911d8f460b5abb9aa26ed4222c  api/distribution/v1/build.pb.go
+e2a64060dfd604823083a4342f0db8e638e1f4909dc36a9ef07c14df86d68ae2  api/distribution/v1/build.errors.pb.go
+bc68e5ca9dc3590e019e390e4332d9fea99a3558437c2e4af569033309c5ed7e  api/distribution/v1/build.pb.go
 398291d12add908a9beae3117e8b0407a0978a12c46a12c0d7330e98ec69fc38  api/distribution/v1/build.sphere.pb.go
 882617a406e5a63950bffc9b60891df33e7b78eed0802a51b19c2007e4c26b0f  api/distribution/v1/project.errors.pb.go
 94ae517bd2d686df400caf8655078eaa1315f5bede4db3310c0a597b8f125b0b  api/distribution/v1/project.pb.go

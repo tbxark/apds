@@ -35,7 +35,9 @@
       "root_dir": "./var/uploads"
     },
     "upload": {
-      "max_bytes": 536870912
+      "max_bytes": 536870912,
+      "max_pending_per_token": 16,
+      "max_pending_total": 64
     },
     "admin": {
       "username": "admin",

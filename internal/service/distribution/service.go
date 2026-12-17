@@ -142,6 +142,8 @@ func mapBuild(err error) error {
 		return distributionv1.BuildError_BUILD_ERROR_UPLOAD_EXPIRED
 	case errors.Is(err, distribution.ErrTooLarge):
 		return distributionv1.BuildError_BUILD_ERROR_TOO_LARGE
+	case errors.Is(err, distribution.ErrTooManyUploads):
+		return distributionv1.BuildError_BUILD_ERROR_TOO_MANY_UPLOADS
 	default:
 		return distributionv1.BuildError_BUILD_ERROR_STORAGE_FAILURE.Join(err)
 	}

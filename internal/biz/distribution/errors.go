@@ -18,6 +18,7 @@ var (
 	ErrUploadNotReady     = errors.New("upload not ready")
 	ErrUploadExpired      = errors.New("upload expired")
 	ErrTooLarge           = errors.New("upload too large")
+	ErrTooManyUploads     = errors.New("too many pending uploads")
 	ErrUnauthorized       = errors.New("unauthorized")
 	ErrInvalidParameter   = errors.New("invalid parameter")
 )

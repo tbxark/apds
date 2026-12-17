@@ -69,6 +69,11 @@ func (u *Usecase) createStagedUpload(ctx context.Context, fileName string) (Uplo
 	default:
 		return UploadGrant{}, ErrInvalidFileType
 	}
+	u.pendingMu.Lock()
+	defer u.pendingMu.Unlock()
+	if err := u.checkPendingQuota(ctx, 0); err != nil {
+		return UploadGrant{}, err
+	}
 	uploadID := uuid.NewString()
 	key := "builds/" + uploadID + "/app" + ext
 	ttl := time.Duration(u.conf.FileServer.KeyTTLSeconds) * time.Second

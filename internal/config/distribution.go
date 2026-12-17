@@ -113,6 +113,33 @@ type FileServerConfig struct {
 
 type UploadConfig struct {
 	MaxBytes int64 `json:"max_bytes" yaml:"max_bytes"`
+	// MaxPendingPerToken and MaxPendingTotal bound the uploads that were
+	// authorized but not yet finalized. Each can hold up to MaxBytes on disk
+	// until the sweep removes it, so they cap the space a leaked upload token,
+	// or all of them together, can fill. Zero selects the default.
+	MaxPendingPerToken int `json:"max_pending_per_token" yaml:"max_pending_per_token"`
+	MaxPendingTotal    int `json:"max_pending_total" yaml:"max_pending_total"`
+}
+
+const (
+	defaultMaxPendingPerToken = 16
+	defaultMaxPendingTotal    = 64
+)
+
+// PendingPerToken returns the effective per-token limit on unfinalized uploads.
+func (u UploadConfig) PendingPerToken() int {
+	if u.MaxPendingPerToken > 0 {
+		return u.MaxPendingPerToken
+	}
+	return defaultMaxPendingPerToken
+}
+
+// PendingTotal returns the effective limit on unfinalized uploads overall.
+func (u UploadConfig) PendingTotal() int {
+	if u.MaxPendingTotal > 0 {
+		return u.MaxPendingTotal
+	}
+	return defaultMaxPendingTotal
 }
 
 type InstallPageConfig struct {
@@ -140,7 +167,7 @@ func defaultDistribution() Distribution {
 			GetBase:       "http://localhost:8899/files",
 			KeyTTLSeconds: 300,
 		},
-		Upload:        UploadConfig{MaxBytes: defaultMaxUploadBytes},
+		Upload:        UploadConfig{MaxBytes: defaultMaxUploadBytes, MaxPendingPerToken: defaultMaxPendingPerToken, MaxPendingTotal: defaultMaxPendingTotal},
 		PublicBaseURL: "http://localhost:8899",
 		InstallPage:   InstallPageConfig{Title: "App Distribution"},
 		Sweep: SweepConfig{
@@ -169,6 +196,9 @@ func (d *Distribution) validate(http httpsrv.Options) error {
 	}
 	if d.Upload.MaxBytes <= 0 {
 		return fmt.Errorf("upload.max_bytes: must be > 0")
+	}
+	if d.Upload.MaxPendingPerToken < 0 || d.Upload.MaxPendingTotal < 0 {
+		return fmt.Errorf("upload.max_pending_per_token and upload.max_pending_total must not be negative")
 	}
 	if body := http.MaxBodyBytes; body >= 0 && body < d.Upload.MaxBytes {
 		return fmt.Errorf("upload.max_bytes: %d exceeds effective api.http.max_body_bytes %d", d.Upload.MaxBytes, body)

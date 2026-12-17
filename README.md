@@ -49,6 +49,7 @@ The server reads a JSON config file. [`config.example.json`](config.example.json
 | `distribution.fileserver.put_base` | Upload URL reachable from the console and the CLI. |
 | `distribution.database.path`, `distribution.storage.root_dir` | SQLite database and package storage. They default to `./var/apds.db` and `./var/uploads`. |
 | `distribution.upload.max_bytes` | Upload size limit. The default is 512 MiB. |
+| `distribution.upload.max_pending_per_token`, `max_pending_total` | How many uploads may wait to be finalized, for one upload token and for the server overall (defaults 16 and 64). Each can hold up to `max_bytes` on disk until the hourly sweep removes it after `sweep.pending_ttl_seconds`, so these cap the space a leaked token can fill. Further requests get HTTP 429. |
 | `api.http.read_timeout_seconds` | Read timeout for ordinary requests; 0 uses 30 seconds. Uploads are not bound by it and only fail after 60 seconds without receiving data. |
 | `api.http.trusted_proxies` | IPs or CIDRs of the reverse proxies whose `X-Forwarded-For` APDS trusts. Set it when running behind a proxy; otherwise every client shares the proxy's address and its login rate limit. |
 
