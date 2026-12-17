@@ -113,7 +113,7 @@ func (a *App) projectInstallPage(ctx httpx.Context) error {
 				Version:      item.BundleVersion,
 				BuildNumber:  item.BuildNumber,
 				Size:         installpage.HumanSize(item.FileSize),
-				When:         time.Unix(item.CreatedAt, 0).UTC().Format(time.RFC3339),
+				When:         installpage.PublishedAt(item).Format(time.RFC3339),
 				ReleaseNotes: item.ReleaseNotes,
 				URL:          "/get/" + item.UploadID,
 				Current:      idx == 0,
@@ -257,13 +257,20 @@ func (a *App) authorizeFile(next httpx.Handler) httpx.Handler {
 		if err := next(ctx); err != nil {
 			return err
 		}
-		if ctx.Method() == http.MethodGet {
-			if rng := ctx.Header("Range"); rng == "" || strings.HasPrefix(rng, "bytes=0-") {
-				a.uc.IncrementDownloadCount(ctx.Context(), row.ID)
-			}
+		if ctx.Method() == http.MethodGet && startsWholeDownload(ctx.Header("Range")) {
+			a.uc.IncrementDownloadCount(ctx.Context(), row.ID)
 		}
 		return nil
 	}
+}
+
+// startsWholeDownload reports whether a GET begins a download of the whole
+// package: no Range header, or an open-ended range from the first byte. A
+// bounded range such as bytes=0-1 is a probe, and resuming ranges continue a
+// download that was already counted.
+func startsWholeDownload(rangeHeader string) bool {
+	rng := strings.ReplaceAll(strings.TrimSpace(rangeHeader), " ", "")
+	return rng == "" || rng == "bytes=0-"
 }
 
 func (a *App) resolveDownloadGrant(ctx httpx.Context, row *ent.Build, p *ent.Project) (grant string, locked bool) {

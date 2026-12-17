@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net/http"
 	"path/filepath"
 	"strings"
 	"sync"
@@ -15,7 +16,6 @@ import (
 	"unicode"
 	"unicode/utf8"
 
-	"entgo.io/ent/dialect/sql"
 	"github.com/go-sphere/sphere/cache/memory"
 	"github.com/go-sphere/sphere/log"
 	"github.com/go-sphere/sphere/storage"
@@ -46,6 +46,8 @@ type Usecase struct {
 	files      *fileserver.FileServer
 	conf       config.Distribution
 	parseSlots chan struct{}
+	// webhookClient delivers project webhooks.
+	webhookClient *http.Client
 	// pendingMu makes the pending-upload quota check and the insert that
 	// consumes it one step.
 	pendingMu sync.Mutex
@@ -58,6 +60,8 @@ func NewUsecase(db *database.Handle, store *ArtifactStore, files *fileserver.Fil
 		files:      files,
 		conf:       conf,
 		parseSlots: make(chan struct{}, maxPackageParsers),
+
+		webhookClient: newWebhookClient(conf.Webhook.AllowPrivate),
 	}
 }
 
@@ -466,12 +470,36 @@ func (u *Usecase) deleteBuild(ctx context.Context, row *ent.Build) error {
 	// Once the file is gone, finish deleting its row even if the caller left.
 	cleanup, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
 	defer cancel()
-	if err := u.db.Build.DeleteOneID(row.ID).Exec(cleanup); err != nil {
+	if err := u.deleteBuildRow(cleanup, row); err != nil {
 		log.Error("build row delete failed after artifact removal", log.String("upload_id", row.UploadID), log.Err(err))
 		return err
 	}
 	log.Info("build deleted", log.String("upload_id", row.UploadID))
 	return nil
+}
+
+// deleteBuildRow removes the row and folds its download count into the project,
+// so deleting old builds does not lower the project's download total.
+func (u *Usecase) deleteBuildRow(ctx context.Context, row *ent.Build) error {
+	tx, err := u.db.Tx(ctx)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback() }()
+	// Read the live count: downloads may have landed after row was loaded.
+	current, err := tx.Build.Get(ctx, row.ID)
+	if err != nil {
+		return err
+	}
+	if current.DownloadCount > 0 {
+		if err := tx.Project.UpdateOneID(current.ProjectID).AddRetiredDownloads(current.DownloadCount).Exec(ctx); err != nil {
+			return err
+		}
+	}
+	if err := tx.Build.DeleteOneID(row.ID).Exec(ctx); err != nil {
+		return err
+	}
+	return tx.Commit()
 }
 
 func (u *Usecase) InstallURL(row *ent.Build) string {
@@ -563,6 +591,16 @@ func (u *Usecase) GetOverview(ctx context.Context) (SystemOverview, error) {
 			out.PendingBuildCount += row.Count
 		}
 	}
+	// Downloads of deleted builds are kept on their project.
+	var retired []struct {
+		Sum int64 `json:"sum"`
+	}
+	if err := u.db.Project.Query().Aggregate(ent.As(ent.Sum(project.FieldRetiredDownloads), "sum")).Scan(ctx, &retired); err != nil {
+		return out, err
+	}
+	for _, row := range retired {
+		out.TotalDownloads += row.Sum
+	}
 	// Staged uploads are pending uploads that have no build row yet.
 	stagedCount, err := u.db.StagedUpload.Query().Count(ctx)
 	if err != nil {
@@ -573,7 +611,7 @@ func (u *Usecase) GetOverview(ctx context.Context) (SystemOverview, error) {
 	recentRows, err := u.db.Build.Query().
 		Where(build.StatusEQ(build.StatusReady)).
 		WithProject().
-		Order(build.ByID(sql.OrderDesc())).
+		Order(newestReadyFirst...).
 		Limit(8).
 		All(ctx)
 	if err != nil {

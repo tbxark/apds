@@ -50,6 +50,7 @@ The server reads a JSON config file. [`config.example.json`](config.example.json
 | `distribution.database.path`, `distribution.storage.root_dir` | SQLite database and package storage. They default to `./var/apds.db` and `./var/uploads`. |
 | `distribution.upload.max_bytes` | Upload size limit. The default is 512 MiB. |
 | `distribution.upload.max_pending_per_token`, `max_pending_total` | How many uploads may wait to be finalized, for one upload token and for the server overall (defaults 16 and 64). Each can hold up to `max_bytes` on disk until the hourly sweep removes it after `sweep.pending_ttl_seconds`, so these cap the space a leaked token can fill. Further requests get HTTP 429. |
+| `distribution.webhook.allow_private` | Whether project webhooks may be sent to loopback, private, and link-local addresses. The default is `false`; set it to `true` when the receiver is on your internal network. Upgrading from a version that allowed these addresses needs this if you use such a webhook. |
 | `api.http.read_timeout_seconds` | Read timeout for ordinary requests; 0 uses 30 seconds. Uploads are not bound by it and only fail after 60 seconds without receiving data. |
 | `api.http.trusted_proxies` | IPs or CIDRs of the reverse proxies whose `X-Forwarded-For` APDS trusts. Set it when running behind a proxy; otherwise every client shares the proxy's address and its login rate limit. |
 
@@ -186,7 +187,9 @@ From the project page, administrators can:
 - configure project metadata, the short link (`/p/<slug>`), build retention limits, download access, and publish webhooks;
 - issue and revoke upload tokens. Each token belongs to one project, and its secret is shown once.
 
-A project's publish webhook may point at any address, internal ones included. The server sends the request itself and the "test" button shows the start of the response, so only give console access to administrators you trust.
+A project's publish webhook is sent by the server, and the "test" button shows the start of the response. By default it may not reach loopback, private, link-local, or carrier-grade NAT addresses, checked at connection time so a host name cannot be redirected to one; set `distribution.webhook.allow_private` to `true` to deliver to an internal service. A delivery that gets no answer, or an HTTP 408, 429, or 5xx, is retried twice (after 1 and 5 seconds); other responses are final. Failures are written to the log.
+
+Deleting a project removes its pending uploads and upload tokens. It is refused while the project has published builds, unless you force it, which deletes those builds too. Deleting also revokes the project's upload tokens first, so a CI job cannot add a new upload midway.
 
 Every version has its own installation link (`/get/<upload_id>`). Each project also has a stable latest-version link (`/p/<slug>`) with a collapsible version history. Extracted app icons are served at `/icons/<upload_id>` under the same access rules.
 

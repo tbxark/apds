@@ -9,6 +9,7 @@ import (
 	"net/url"
 	"strconv"
 	"strings"
+	"time"
 	"unicode"
 	"unicode/utf8"
 
@@ -49,6 +50,11 @@ type ProjectSummary struct {
 	TotalDownloads int64
 	LatestBuild    *ent.Build
 }
+
+// newestReadyFirst orders ready builds by when they were published. IDs follow
+// the order uploads were authorized, which differs when a slow upload finishes
+// after a later one, so the ID only breaks ties within the same second.
+var newestReadyFirst = []build.OrderOption{build.ByReadyAt(sql.OrderDesc()), build.ByID(sql.OrderDesc())}
 
 func (u *Usecase) ProjectURL(slug string) string {
 	if slug == "" {
@@ -191,7 +197,6 @@ func (u *Usecase) ProjectSummaries(ctx context.Context, projects []*ent.Project)
 		Count     int64 `json:"n"`
 		Size      int64 `json:"size"`
 		Downloads int64 `json:"downloads"`
-		Latest    int64 `json:"latest"`
 	}
 	if err := u.db.Build.Query().
 		Where(build.ProjectIDIn(ids...), build.StatusEQ(build.StatusReady)).
@@ -200,23 +205,31 @@ func (u *Usecase) ProjectSummaries(ctx context.Context, projects []*ent.Project)
 			ent.As(ent.Count(), "n"),
 			ent.As(ent.Sum(build.FieldFileSize), "size"),
 			ent.As(ent.Sum(build.FieldDownloadCount), "downloads"),
-			ent.As(ent.Max(build.FieldID), "latest"),
 		).Scan(ctx, &totals); err != nil {
 		return nil, err
 	}
-	latestIDs := make([]int64, 0, len(totals))
 	for _, t := range totals {
 		summaries[t.ProjectID] = ProjectSummary{BuildCount: t.Count, TotalFileSize: t.Size, TotalDownloads: t.Downloads}
-		latestIDs = append(latestIDs, t.Latest)
 	}
-	latest, err := u.db.Build.Query().Where(build.IDIn(latestIDs...)).All(ctx)
-	if err != nil {
-		return nil, err
+	for _, p := range projects {
+		if p.RetiredDownloads == 0 {
+			continue
+		}
+		s := summaries[p.ID]
+		s.TotalDownloads += p.RetiredDownloads
+		summaries[p.ID] = s
 	}
-	for _, row := range latest {
-		s := summaries[row.ProjectID]
+	for _, t := range totals {
+		row, err := u.db.Build.Query().
+			Where(build.ProjectIDEQ(t.ProjectID), build.StatusEQ(build.StatusReady)).
+			Order(newestReadyFirst...).
+			First(ctx)
+		if err != nil {
+			return nil, err
+		}
+		s := summaries[t.ProjectID]
 		s.LatestBuild = row
-		summaries[row.ProjectID] = s
+		summaries[t.ProjectID] = s
 	}
 	return summaries, nil
 }
@@ -237,15 +250,36 @@ func (u *Usecase) DeleteProject(ctx context.Context, id int64, force bool) error
 	if _, err := u.Project(ctx, id); err != nil {
 		return err
 	}
-	if force {
-		builds, err := u.db.Build.Query().Where(build.ProjectIDEQ(id)).All(ctx)
+	if !force {
+		published, err := u.db.Build.Query().Where(build.ProjectIDEQ(id), build.StatusEQ(build.StatusReady)).Exist(ctx)
 		if err != nil {
 			return err
 		}
-		for _, row := range builds {
-			if err := u.Delete(ctx, row.UploadID); err != nil && !errors.Is(err, ErrBuildNotFound) {
-				return err
-			}
+		if published {
+			return ErrProjectHasBuilds
+		}
+	}
+	// Stop upload tokens first, so no new pending build appears while the
+	// project's builds are being removed. Uploads check their token on every PUT.
+	if _, err := u.db.Token.Update().
+		Where(token.ProjectIDEQ(id), token.RevokedAtEQ(0)).
+		SetRevokedAt(time.Now().Unix()).
+		Save(ctx); err != nil {
+		return err
+	}
+	// A project without a published build is deleted along with its pending
+	// uploads; a forced delete takes every build.
+	doomed := build.ProjectIDEQ(id)
+	if !force {
+		doomed = build.And(doomed, build.StatusEQ(build.StatusPending))
+	}
+	builds, err := u.db.Build.Query().Where(doomed).All(ctx)
+	if err != nil {
+		return err
+	}
+	for _, row := range builds {
+		if err := u.Delete(ctx, row.UploadID); err != nil && !errors.Is(err, ErrBuildNotFound) {
+			return err
 		}
 	}
 	tx, err := u.db.Tx(ctx)
@@ -310,7 +344,7 @@ func (u *Usecase) ListRecentReadyBuildsByProject(ctx context.Context, projectID 
 	}
 	rows, err := u.db.Build.Query().
 		Where(build.ProjectIDEQ(projectID), build.StatusEQ(build.StatusReady)).
-		Order(build.ByID(sql.OrderDesc())).
+		Order(newestReadyFirst...).
 		Limit(limit * 2).
 		All(ctx)
 	if err != nil {
@@ -358,7 +392,7 @@ func (u *Usecase) CleanupBuilds(ctx context.Context, projectID int64, keepLatest
 func (u *Usecase) deleteOlderReadyBuilds(ctx context.Context, projectID int64, keep int) (int64, error) {
 	excess, err := u.db.Build.Query().
 		Where(build.ProjectIDEQ(projectID), build.StatusEQ(build.StatusReady)).
-		Order(build.ByID(sql.OrderDesc())).
+		Order(newestReadyFirst...).
 		Offset(keep).
 		All(ctx)
 	if err != nil {

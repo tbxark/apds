@@ -421,6 +421,18 @@ func startServer(t *testing.T, dir string) (string, func()) {
 	return startServerAt(t, dir, address)
 }
 
+// startServerTuned is startServer with a configuration tweak.
+func startServerTuned(t *testing.T, dir string, tune func(*config.Distribution)) (string, func()) {
+	t.Helper()
+	listener, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	address := listener.Addr().String()
+	_ = listener.Close()
+	return startServerWith(t, dir, address, tune)
+}
+
 func startServerAt(t *testing.T, dir, address string) (string, func()) {
 	t.Helper()
 	return startServerWith(t, dir, address, nil)

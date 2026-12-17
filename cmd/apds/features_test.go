@@ -8,6 +8,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"github.com/tbxark/apds/internal/config"
 	"image"
 	"image/color"
 	"image/png"
@@ -335,7 +336,8 @@ func TestProjectWebhookTestAndPublishDelivery(t *testing.T) {
 	}))
 	defer hookServer.Close()
 
-	base, stop := startServer(t, t.TempDir())
+	// The hook server listens on loopback, which webhooks may not reach by default.
+	base, stop := startServerTuned(t, t.TempDir(), func(conf *config.Distribution) { conf.Webhook.AllowPrivate = true })
 	defer stop()
 	admin := browser(t)
 	assertHTTP(t, admin, "POST", base+"/auth/login", adminLogin, 204)

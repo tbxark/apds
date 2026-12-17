@@ -179,6 +179,15 @@ type pageData struct {
 	Copy         i18nCopy
 }
 
+// PublishedAt is when the build became installable. A build that predates
+// ready_at falls back to the time its upload was authorized.
+func PublishedAt(row *ent.Build) time.Time {
+	if row.ReadyAt != 0 {
+		return time.Unix(row.ReadyAt, 0).UTC()
+	}
+	return time.Unix(row.CreatedAt, 0).UTC()
+}
+
 func (r *Renderer) Render(opts RenderOptions) ([]byte, error) {
 	row := opts.Row
 	isIOS := row.Platform == build.PlatformIos
@@ -206,7 +215,7 @@ func (r *Renderer) Render(opts RenderOptions) ([]byte, error) {
 		BuildNumber:  row.BuildNumber,
 		Size:         HumanSize(row.FileSize),
 		Downloads:    row.DownloadCount,
-		When:         time.Unix(row.CreatedAt, 0).UTC().Format(time.RFC3339),
+		When:         PublishedAt(row).Format(time.RFC3339),
 		ReleaseNotes: row.ReleaseNotes,
 		IconURL:      opts.IconURL,
 		ProjectURL:   opts.ProjectURL,

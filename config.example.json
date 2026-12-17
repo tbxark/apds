@@ -56,6 +56,9 @@
       "enabled": true,
       "interval_seconds": 3600,
       "pending_ttl_seconds": 86400
+    },
+    "webhook": {
+      "allow_private": false
     }
   }
 }

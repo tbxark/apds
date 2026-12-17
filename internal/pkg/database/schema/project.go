@@ -24,6 +24,10 @@ func (Project) Fields() []ent.Field {
 		field.String("bundle_id").NotEmpty().Immutable().Validate(validateBundleID),
 		field.String("password_hash").Default("").Sensitive(),
 		field.Int64("access_version").Default(1),
+		field.Int64("retired_downloads").
+			Default(0).
+			NonNegative().
+			Comment("Downloads of builds that were deleted, kept so project totals survive cleanup."),
 		field.Int("max_builds").Default(0).NonNegative(),
 		field.String("webhook_url").Default("").Validate(validateWebhookURL),
 		field.String("webhook_secret").Default("").Sensitive().Validate(validateParsedText(256)),

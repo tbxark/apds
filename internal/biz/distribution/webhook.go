@@ -7,11 +7,15 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
+	"net/netip"
 	"strconv"
 	"strings"
+	"syscall"
 	"time"
 
 	"github.com/go-sphere/sphere/log"
@@ -57,11 +61,68 @@ type WebhookResult struct {
 	DurationMs      int64
 }
 
-var webhookHTTPClient = &http.Client{
-	Timeout: webhookTimeout,
-	CheckRedirect: func(*http.Request, []*http.Request) error {
-		return http.ErrUseLastResponse
-	},
+// webhookRetryDelays is the wait before each retry of a failed delivery.
+var webhookRetryDelays = []time.Duration{time.Second, 5 * time.Second}
+
+var errWebhookAddress = errors.New("webhook target resolves to a private or loopback address; set distribution.webhook.allow_private to allow it")
+
+// newWebhookClient builds the client that delivers webhooks. Unless private
+// addresses are allowed it checks the address it is about to connect to, after
+// DNS resolution, so a host name cannot be pointed at an internal service
+// later. It ignores proxy settings in that case, since the check would then
+// see the proxy instead of the target.
+func newWebhookClient(allowPrivate bool) *http.Client {
+	transport := http.DefaultTransport.(*http.Transport).Clone()
+	if !allowPrivate {
+		transport.Proxy = nil
+		dialer := &net.Dialer{
+			Timeout: 10 * time.Second,
+			Control: func(_, address string, _ syscall.RawConn) error {
+				host, _, err := net.SplitHostPort(address)
+				if err != nil {
+					return err
+				}
+				if blockedWebhookIP(host) {
+					return errWebhookAddress
+				}
+				return nil
+			},
+		}
+		transport.DialContext = dialer.DialContext
+	}
+	return &http.Client{
+		Timeout:   webhookTimeout,
+		Transport: transport,
+		CheckRedirect: func(*http.Request, []*http.Request) error {
+			return http.ErrUseLastResponse
+		},
+	}
+}
+
+// cgnat is the carrier-grade NAT range, which netip does not treat as private.
+var cgnat = netip.MustParsePrefix("100.64.0.0/10")
+
+func blockedWebhookIP(host string) bool {
+	addr, err := netip.ParseAddr(host)
+	if err != nil {
+		return true
+	}
+	addr = addr.Unmap()
+	return addr.IsLoopback() || addr.IsPrivate() || addr.IsLinkLocalUnicast() || addr.IsLinkLocalMulticast() ||
+		addr.IsMulticast() || addr.IsUnspecified() || cgnat.Contains(addr)
+}
+
+// retryableWebhook reports whether a failed delivery is worth repeating: the
+// request never got an answer, or the receiver was overloaded or broken.
+func retryableWebhook(res WebhookResult, err error) bool {
+	if err == nil {
+		return false
+	}
+	if errors.Is(err, errWebhookAddress) {
+		return false
+	}
+	code := res.StatusCode
+	return code == 0 || code == http.StatusRequestTimeout || code == http.StatusTooManyRequests || code >= 500
 }
 
 func (u *Usecase) dispatchBuildWebhook(p *ent.Project, row *ent.Build, uploadSource string) {
@@ -72,23 +133,31 @@ func (u *Usecase) dispatchBuildWebhook(p *ent.Project, row *ent.Build, uploadSou
 	secret := p.WebhookSecret
 	payload := u.buildWebhookPayload("build.published", p, row, uploadSource)
 	go func() {
-		ctx, cancel := context.WithTimeout(context.Background(), webhookTimeout)
-		defer cancel()
-		res, err := sendWebhook(ctx, targetURL, secret, payload)
-		if err != nil {
-			log.Warn("webhook delivery failed",
-				log.Int64("project_id", p.ID),
-				log.String("upload_id", row.UploadID),
-				log.Err(err),
-			)
-			return
+		for attempt := 0; ; attempt++ {
+			ctx, cancel := context.WithTimeout(context.Background(), webhookTimeout)
+			res, err := u.sendWebhook(ctx, targetURL, secret, payload)
+			cancel()
+			if err == nil {
+				log.Info("webhook delivered",
+					log.Int64("project_id", p.ID),
+					log.String("upload_id", row.UploadID),
+					log.Int("attempt", attempt+1),
+					log.Int("status_code", int(res.StatusCode)),
+					log.Int64("duration_ms", res.DurationMs),
+				)
+				return
+			}
+			if attempt >= len(webhookRetryDelays) || !retryableWebhook(res, err) {
+				log.Warn("webhook delivery failed",
+					log.Int64("project_id", p.ID),
+					log.String("upload_id", row.UploadID),
+					log.Int("attempts", attempt+1),
+					log.Err(err),
+				)
+				return
+			}
+			time.Sleep(webhookRetryDelays[attempt])
 		}
-		log.Info("webhook delivered",
-			log.Int64("project_id", p.ID),
-			log.String("upload_id", row.UploadID),
-			log.Int("status_code", int(res.StatusCode)),
-			log.Int64("duration_ms", res.DurationMs),
-		)
 	}()
 }
 
@@ -112,7 +181,7 @@ func (u *Usecase) TestProjectWebhook(ctx context.Context, projectID int64, overr
 		secret = p.WebhookSecret
 	}
 	payload := u.buildWebhookPayload("webhook.test", p, nil, "admin")
-	res, err := sendWebhook(ctx, targetURL, secret, payload)
+	res, err := u.sendWebhook(ctx, targetURL, secret, payload)
 	if err != nil {
 		return res, fmt.Errorf("%w: %v", ErrWebhookFailed, err)
 	}
@@ -157,7 +226,7 @@ func (u *Usecase) buildWebhookPayload(event string, p *ent.Project, row *ent.Bui
 	return payload
 }
 
-func sendWebhook(ctx context.Context, targetURL, secret string, payload WebhookPayload) (WebhookResult, error) {
+func (u *Usecase) sendWebhook(ctx context.Context, targetURL, secret string, payload WebhookPayload) (WebhookResult, error) {
 	body, err := json.Marshal(payload)
 	if err != nil {
 		return WebhookResult{}, err
@@ -175,7 +244,7 @@ func sendWebhook(ctx context.Context, targetURL, secret string, payload WebhookP
 		req.Header.Set("X-APDS-Signature", "sha256="+hex.EncodeToString(mac.Sum(nil)))
 	}
 	start := time.Now()
-	resp, err := webhookHTTPClient.Do(req)
+	resp, err := u.webhookClient.Do(req)
 	elapsed := time.Since(start).Milliseconds()
 	if err != nil {
 		return WebhookResult{DurationMs: elapsed}, err

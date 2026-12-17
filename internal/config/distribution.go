@@ -29,6 +29,15 @@ type Distribution struct {
 	Admin         AdminConfig       `json:"admin" yaml:"admin"`
 	InstallPage   InstallPageConfig `json:"install_page" yaml:"install_page"`
 	Sweep         SweepConfig       `json:"sweep" yaml:"sweep"`
+	Webhook       WebhookConfig     `json:"webhook" yaml:"webhook"`
+}
+
+// WebhookConfig controls where project webhooks may be sent.
+type WebhookConfig struct {
+	// AllowPrivate lets webhooks reach loopback, private, and link-local
+	// addresses. It is off by default so a console administrator cannot use
+	// the server to reach services only it can see.
+	AllowPrivate bool `json:"allow_private" yaml:"allow_private"`
 }
 
 // UDIDURL is empty when the device cannot send its identifier over HTTPS.
