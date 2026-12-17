@@ -648,7 +648,9 @@ func (u *Usecase) CreateAdminSession(ctx context.Context, sessionToken, adminHas
 	return err
 }
 
-func (u *Usecase) ValidateAdminSession(ctx context.Context, sessionToken, adminHash string) (bool, error) {
+// ValidateAdminSession reports whether the session exists, is unexpired, and
+// was issued to an identity that accepted still approves.
+func (u *Usecase) ValidateAdminSession(ctx context.Context, sessionToken string, accepted func(adminHash string) bool) (bool, error) {
 	row, err := u.db.AdminSession.Query().
 		Where(adminsession.SessionHashEQ(hashSessionToken(sessionToken))).
 		Only(ctx)
@@ -658,7 +660,7 @@ func (u *Usecase) ValidateAdminSession(ctx context.Context, sessionToken, adminH
 	if err != nil {
 		return false, err
 	}
-	if row.AdminHash != adminHash || time.Now().Unix() >= row.ExpiresAt {
+	if !accepted(row.AdminHash) || time.Now().Unix() >= row.ExpiresAt {
 		_ = u.db.AdminSession.DeleteOneID(row.ID).Exec(ctx)
 		return false, nil
 	}

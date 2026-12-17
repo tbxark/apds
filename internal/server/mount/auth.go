@@ -17,6 +17,7 @@ import (
 	"github.com/go-sphere/sphere/server/middleware/ratelimiter"
 	distributionv1 "github.com/tbxark/apds/api/distribution/v1"
 	biz "github.com/tbxark/apds/internal/biz/distribution"
+	"github.com/tbxark/apds/internal/config"
 	"golang.org/x/time/rate"
 )
 
@@ -28,19 +29,35 @@ const (
 
 var originProtection http.CrossOriginProtection
 
+// adminAuth holds the enabled sign-in methods. A session records the identity
+// hash it was issued for, so removing a user or changing the password ends
+// that identity's sessions.
 type adminAuth struct {
-	username  [sha256.Size]byte
-	password  [sha256.Size]byte
-	adminHash string
+	username     [sha256.Size]byte
+	password     [sha256.Size]byte
+	passwordHash string // empty when password sign-in is disabled
+	github       *githubAuth
 }
 
-func newAdminAuth(username, password string) adminAuth {
-	fp := sha256.Sum256([]byte(username + "\x00" + password))
-	return adminAuth{
-		username:  sha256.Sum256([]byte(username)),
-		password:  sha256.Sum256([]byte(password)),
-		adminHash: hex.EncodeToString(fp[:]),
+func newAdminAuth(conf config.AdminConfig, publicBaseURL string) adminAuth {
+	auth := adminAuth{}
+	if conf.Password != "" {
+		fp := sha256.Sum256([]byte(conf.Username + "\x00" + conf.Password))
+		auth.username = sha256.Sum256([]byte(conf.Username))
+		auth.password = sha256.Sum256([]byte(conf.Password))
+		auth.passwordHash = hex.EncodeToString(fp[:])
 	}
+	if conf.GitHub.Enabled() {
+		auth.github = newGitHubAuth(conf.GitHub, publicBaseURL)
+	}
+	return auth
+}
+
+func (a adminAuth) accepts(adminHash string) bool {
+	if a.passwordHash != "" && adminHash == a.passwordHash {
+		return true
+	}
+	return a.github != nil && a.github.accepts(adminHash)
 }
 
 func noStore(ctx httpx.Context) {
@@ -65,15 +82,32 @@ func credentialRateLimit() httpx.Middleware {
 }
 
 func (a *App) mountAdmin(root httpx.Router) {
-	root.POST("/auth/login", credentialRateLimit()(a.login))
+	limit := credentialRateLimit()
+	root.GET("/auth/providers", a.providers)
+	root.POST("/auth/login", limit(a.login))
+	if a.admin.github != nil {
+		root.GET("/auth/github/login", limit(a.githubLogin))
+		root.GET("/auth/github/callback", limit(a.githubCallback))
+	}
 	root.GET("/auth/session", a.session)
 	root.POST("/auth/logout", a.logout)
+}
+
+func (a *App) providers(ctx httpx.Context) error {
+	noStore(ctx)
+	return ctx.JSON(http.StatusOK, map[string]bool{
+		"password": a.admin.passwordHash != "",
+		"github":   a.admin.github != nil,
+	})
 }
 
 func (a *App) login(ctx httpx.Context) error {
 	noStore(ctx)
 	if err := sameOrigin(ctx); err != nil {
 		return err
+	}
+	if a.admin.passwordHash == "" {
+		return distributionv1.TokenError_TOKEN_ERROR_UNAUTHORIZED
 	}
 	var body struct {
 		Username string `json:"username"`
@@ -87,15 +121,22 @@ func (a *App) login(ctx httpx.Context) error {
 	if subtle.ConstantTimeCompare(username[:], a.admin.username[:])&subtle.ConstantTimeCompare(password[:], a.admin.password[:]) != 1 {
 		return distributionv1.TokenError_TOKEN_ERROR_UNAUTHORIZED
 	}
+	if err := a.startAdminSession(ctx, a.admin.passwordHash); err != nil {
+		return err
+	}
+	return ctx.NoContent(http.StatusNoContent)
+}
+
+func (a *App) startAdminSession(ctx httpx.Context, adminHash string) error {
 	if err := a.clearAdminSession(ctx); err != nil {
 		return err
 	}
 	session := rand.Text()
-	if err := a.uc.CreateAdminSession(ctx.Context(), session, a.admin.adminHash, adminSession); err != nil {
+	if err := a.uc.CreateAdminSession(ctx.Context(), session, adminHash, adminSession); err != nil {
 		return err
 	}
 	ctx.SetCookie(a.cookie(ctx, adminCookie, session, "/", int(adminSession.Seconds())))
-	return ctx.NoContent(http.StatusNoContent)
+	return nil
 }
 
 func (a *App) session(ctx httpx.Context) error {
@@ -131,7 +172,7 @@ func (a *App) requireAdmin(ctx httpx.Context) error {
 	if err != nil || session == "" {
 		return distributionv1.TokenError_TOKEN_ERROR_UNAUTHORIZED
 	}
-	valid, err := a.uc.ValidateAdminSession(ctx.Context(), session, a.admin.adminHash)
+	valid, err := a.uc.ValidateAdminSession(ctx.Context(), session, a.admin.accepts)
 	if err != nil {
 		return err
 	}

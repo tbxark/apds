@@ -53,6 +53,28 @@ func TestNewConfigRejectsInvalidWorkerID(t *testing.T) {
 	}
 }
 
+func TestNewConfigValidatesGitHubSignIn(t *testing.T) {
+	cases := map[string]string{
+		"client_secret": `{"distribution":{"admin":{"github":{"client_id":"id","allowed_users":["octo"]}}}}`,
+		"allowed_users": `{"distribution":{"admin":{"github":{"client_id":"id","client_secret":"s"}}}}`,
+		"not a GitHub":  `{"distribution":{"admin":{"github":{"client_id":"id","client_secret":"s","allowed_users":["bad user"]}}}}`,
+	}
+	for want, content := range cases {
+		if _, err := NewConfig(writeConfig(t, content)); err == nil || !strings.Contains(err.Error(), want) {
+			t.Errorf("NewConfig(%s) error = %v, want %q", content, err, want)
+		}
+	}
+
+	config, err := NewConfig(writeConfig(t, `{"distribution":{"admin":{"github":{"client_id":"id","client_secret":"s","allowed_users":[" @Octo "]}}}}`))
+	if err != nil {
+		t.Fatalf("NewConfig() error = %v", err)
+	}
+	github := config.Distribution.Admin.GitHub
+	if github.ClientSecret != "s" || len(github.AllowedUsers) != 1 || github.AllowedUsers[0] != "Octo" {
+		t.Errorf("github = %+v, want secret and normalized user", github)
+	}
+}
+
 func writeConfig(t *testing.T, content string) string {
 	t.Helper()
 	dir := t.TempDir()

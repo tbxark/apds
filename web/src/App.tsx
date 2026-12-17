@@ -37,10 +37,18 @@ function readHash() {
   return window.location.hash
 }
 
+// The GitHub callback redirects here with ?login_error=<reason>. Read it once at load.
+const loginErrorKey = (() => {
+  const reason = new URLSearchParams(window.location.search).get('login_error')
+  if (!reason) return ''
+  window.history.replaceState(null, '', window.location.pathname + window.location.hash)
+  return reason === 'github_forbidden' ? 'auth.githubForbidden' : 'auth.githubFailed'
+})()
+
 export default function App() {
   const { t } = useTranslation()
   const [signedIn, setSignedIn] = useState<boolean>()
-  const [sessionError, setSessionError] = useState('')
+  const [sessionError, setSessionError] = useState(() => loginErrorKey && t(loginErrorKey))
   const client = useMemo(() => new Api(new HttpClient<never>({
     baseApiParams: { redirect: 'error' },
     customFetch: async (input, init) => {
@@ -84,10 +92,26 @@ export default function App() {
   )
 }
 
+type Providers = { password: boolean; github: boolean }
+
 function Login({ onLogin, initialError }: { onLogin: () => void; initialError: string }) {
   const { t } = useTranslation()
   const [error, setError] = useState(initialError)
   const [busy, setBusy] = useState(false)
+  const [providers, setProviders] = useState<Providers>()
+
+  useEffect(() => {
+    const controller = new AbortController()
+    fetch('/auth/providers', { redirect: 'error', signal: controller.signal })
+      .then(response => response.ok ? response.json() as Promise<Providers> : Promise.reject(response))
+      .then(setProviders)
+      .catch((err: unknown) => {
+        if (controller.signal.aborted) return
+        setProviders({ password: true, github: false })
+        setError(errorMessage(err))
+      })
+    return () => controller.abort()
+  }, [])
 
   async function signIn(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
@@ -116,25 +140,51 @@ function Login({ onLogin, initialError }: { onLogin: () => void; initialError: s
         <Card className="w-full sm:[--card-spacing:--spacing(7)]">
           <CardHeader className="gap-2">
             <h1 className="text-xl font-semibold tracking-tight">{t('auth.title')}</h1>
-            <CardDescription>{t('auth.description')}</CardDescription>
+            <CardDescription>{t(providers?.password === false ? 'auth.descriptionGitHub' : 'auth.description')}</CardDescription>
           </CardHeader>
-          <CardContent>
-            <form className="grid gap-4" onSubmit={signIn}>
-              <div className="grid gap-2">
-                <Label htmlFor="sign-in-username">{t('auth.username')}</Label>
-                <Input id="sign-in-username" name="username" autoComplete="username" required autoFocus />
+          <CardContent className="grid gap-4">
+            {!providers ? <LoadingState label={t('app.checkingSession')} /> : null}
+            {providers?.password ? (
+              <form className="grid gap-4" onSubmit={signIn}>
+                <div className="grid gap-2">
+                  <Label htmlFor="sign-in-username">{t('auth.username')}</Label>
+                  <Input id="sign-in-username" name="username" autoComplete="username" required autoFocus />
+                </div>
+                <div className="grid gap-2">
+                  <Label htmlFor="sign-in-password">{t('auth.password')}</Label>
+                  <Input id="sign-in-password" name="password" type="password" autoComplete="current-password" required />
+                </div>
+                <Button type="submit" disabled={busy}>{busy ? t('auth.signingIn') : t('auth.signIn')}</Button>
+              </form>
+            ) : null}
+            {providers?.password && providers.github ? (
+              <div className="flex items-center gap-3 text-xs text-muted-foreground">
+                <span className="h-px flex-1 bg-border" />
+                {t('auth.or')}
+                <span className="h-px flex-1 bg-border" />
               </div>
-              <div className="grid gap-2">
-                <Label htmlFor="sign-in-password">{t('auth.password')}</Label>
-                <Input id="sign-in-password" name="password" type="password" autoComplete="current-password" required />
-              </div>
-              {error ? <ErrorAlert message={error} /> : null}
-              <Button type="submit" disabled={busy}>{busy ? t('auth.signingIn') : t('auth.signIn')}</Button>
-            </form>
+            ) : null}
+            {providers?.github ? (
+              <Button variant="outline" asChild>
+                <a href="/auth/github/login">
+                  <GitHubMark />
+                  {t('auth.signInGitHub')}
+                </a>
+              </Button>
+            ) : null}
+            {error ? <ErrorAlert message={error} /> : null}
           </CardContent>
         </Card>
       </div>
     </main>
+  )
+}
+
+function GitHubMark() {
+  return (
+    <svg viewBox="0 0 16 16" fill="currentColor" aria-hidden="true">
+      <path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82a7.6 7.6 0 0 1 4 0c1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.01 8.01 0 0 0 16 8c0-4.42-3.58-8-8-8Z" />
+    </svg>
   )
 }
 

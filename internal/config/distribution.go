@@ -5,6 +5,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -38,9 +39,45 @@ func (d Distribution) UDIDURL() string {
 	return strings.TrimRight(d.PublicBaseURL, "/") + "/udid"
 }
 
+// AdminConfig configures console sign-in. Password sign-in is enabled by a
+// non-empty password, GitHub sign-in by a non-empty github.client_id. At least
+// one must be configured.
 type AdminConfig struct {
-	Username string `json:"username" yaml:"username"`
-	Password string `json:"password" yaml:"password"`
+	Username string       `json:"username" yaml:"username"`
+	Password string       `json:"password" yaml:"password"`
+	GitHub   GitHubConfig `json:"github" yaml:"github"`
+}
+
+// GitHubConfig is a GitHub OAuth app. Only the listed GitHub users may sign in.
+type GitHubConfig struct {
+	ClientID     string   `json:"client_id" yaml:"client_id"`
+	ClientSecret string   `json:"client_secret" yaml:"client_secret"`
+	AllowedUsers []string `json:"allowed_users" yaml:"allowed_users"`
+}
+
+func (g GitHubConfig) Enabled() bool { return g.ClientID != "" }
+
+var githubLogin = regexp.MustCompile(`^[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})$`)
+
+func (g *GitHubConfig) validate() error {
+	g.ClientID = strings.TrimSpace(g.ClientID)
+	if !g.Enabled() {
+		return nil
+	}
+	if strings.TrimSpace(g.ClientSecret) == "" {
+		return fmt.Errorf("client_secret is required with client_id")
+	}
+	if len(g.AllowedUsers) == 0 {
+		return fmt.Errorf("allowed_users must list at least one GitHub username")
+	}
+	for i, user := range g.AllowedUsers {
+		user = strings.TrimPrefix(strings.TrimSpace(user), "@")
+		if !githubLogin.MatchString(user) {
+			return fmt.Errorf("allowed_users[%d]: %q is not a GitHub username", i, g.AllowedUsers[i])
+		}
+		g.AllowedUsers[i] = user
+	}
+	return nil
 }
 
 type DatabaseConfig struct {
@@ -135,6 +172,9 @@ func (d *Distribution) validate(http httpsrv.Options) error {
 		if ttl := int64(d.Sweep.PendingTTLSeconds); ttl < 60 || ttl > maxDurationSeconds {
 			return fmt.Errorf("sweep.pending_ttl_seconds: must be between 60 and %d", maxDurationSeconds)
 		}
+	}
+	if err := d.Admin.GitHub.validate(); err != nil {
+		return fmt.Errorf("admin.github: %w", err)
 	}
 	d.InstallPage.Title = strings.TrimSpace(d.InstallPage.Title)
 	if n := utf8.RuneCountInString(d.InstallPage.Title); n < 1 || n > 200 {

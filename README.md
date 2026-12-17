@@ -42,7 +42,8 @@ The server reads a JSON config file. Any field you leave out falls back to its d
 
 | Setting | Meaning |
 | --- | --- |
-| `distribution.admin.username` / `password` | Console administrator. The username defaults to `admin`. The password must be 8 to 128 characters; you can pass it as `APDS_ADMIN_PASSWORD` instead of writing it to the file. |
+| `distribution.admin.username` / `password` | Console administrator. The username defaults to `admin`. The password must be 8 to 128 characters; you can pass it as `APDS_ADMIN_PASSWORD` instead of writing it to the file. Optional when [GitHub sign-in](#github-sign-in) is configured. |
+| `distribution.admin.github` | Optional GitHub sign-in: `client_id`, `client_secret`, and `allowed_users`. |
 | `distribution.public_base_url` | HTTPS origin that users open in a browser. |
 | `distribution.fileserver.get_base` | HTTPS URL that installing devices download packages from. |
 | `distribution.fileserver.put_base` | Upload URL reachable from the console and the CLI. |
@@ -50,6 +51,29 @@ The server reads a JSON config file. Any field you leave out falls back to its d
 | `distribution.upload.max_bytes` | Upload size limit. The default is 512 MiB. |
 
 Administrator sessions and the signing key are stored in SQLite, so they survive restarts. To override the signing secret, set `distribution.signing_secret` or `APDS_SIGNING_SECRET`.
+
+### GitHub sign-in
+
+You can sign in to the console with GitHub, with the administrator password, or both. The login page shows each method you configure.
+
+1. Create an OAuth app at <https://github.com/settings/developers>. Set its callback URL to `<public_base_url>/auth/github/callback`.
+2. Add the app and the GitHub usernames that may sign in:
+
+   ```json
+   {
+     "distribution": {
+       "admin": {
+         "github": {
+           "client_id": "<client id>",
+           "client_secret": "<client secret>",
+           "allowed_users": ["your-github-name"]
+         }
+       }
+     }
+   }
+   ```
+
+`allowed_users` is required; without it every GitHub account would be an administrator. Removing a user from the list ends that user's sessions at the next request. Leave `admin.password` empty to turn password sign-in off.
 
 ### Docker
 
