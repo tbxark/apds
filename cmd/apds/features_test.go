@@ -15,10 +15,57 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
 )
+
+func TestManualBuildCleanup(t *testing.T) {
+	base, stop := startServer(t, t.TempDir())
+	defer stop()
+	admin := browser(t)
+	assertHTTP(t, admin, "POST", base+"/auth/login", adminLogin, 204)
+
+	// No max_builds: nothing is pruned automatically.
+	project := createProject(t, admin, base, "Cleanup iOS", 1, "com.example.demo", "")
+	_, token := issueToken(t, admin, base, project, "ci-bot")
+	ipa := filepath.Join(t.TempDir(), "Cleanup.ipa")
+	var links []string
+	for i, version := range []string{"1.0.0", "1.0.1", "1.0.2"} {
+		writeIPAWithIcon(t, ipa, version, strconv.Itoa(101+i))
+		links = append(links, cliUploadWithArgs(t, base, token, []string{ipa}, exitOK))
+	}
+	anonymous := browser(t)
+	for _, link := range links {
+		assertHTTP(t, anonymous, "GET", link, "", 200)
+	}
+
+	endpoint := base + "/v1/projects/" + project + "/builds/cleanup"
+	assertHTTP(t, admin, "POST", endpoint, `{"keep_latest":0}`, 400)
+	assertHTTP(t, admin, "POST", base+"/v1/projects/999999/builds/cleanup", `{"keep_latest":1}`, 404)
+	for _, link := range links {
+		assertHTTP(t, anonymous, "GET", link, "", 200)
+	}
+
+	_, resp := request(t, admin, "POST", endpoint, `{"keep_latest":1}`, 200, nil)
+	if removed := dataOf[struct {
+		RemovedCount int64 `json:"removed_count"`
+	}](t, resp).RemovedCount; removed != 2 {
+		t.Fatalf("removed_count = %d, want 2", removed)
+	}
+	assertHTTP(t, anonymous, "GET", links[0], "", 404)
+	assertHTTP(t, anonymous, "GET", links[1], "", 404)
+	assertHTTP(t, anonymous, "GET", links[2], "", 200)
+
+	// Nothing left over the limit: a repeat is a no-op.
+	_, resp = request(t, admin, "POST", endpoint, `{"keep_latest":1}`, 200, nil)
+	if removed := dataOf[struct {
+		RemovedCount int64 `json:"removed_count"`
+	}](t, resp).RemovedCount; removed != 0 {
+		t.Fatalf("repeat removed_count = %d, want 0", removed)
+	}
+}
 
 func TestProjectSlugNotesRetentionIconAndBatchDelete(t *testing.T) {
 	base, stop := startServer(t, t.TempDir())

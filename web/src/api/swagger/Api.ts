@@ -55,6 +55,15 @@ export interface Distributionv1CancelBuildUploadResponse {
   upload_id?: string;
 }
 
+export interface Distributionv1CleanupProjectBuildsRequest {
+  /** Number of newest published builds to keep. The rest are deleted with their artifacts. */
+  keep_latest?: number;
+}
+
+export interface Distributionv1CleanupProjectBuildsResponse {
+  removed_count?: number;
+}
+
 export interface Distributionv1CreateBuildUploadRequest {
   file_name?: string;
   /** Optional for administrator quick uploads; required when uploading into a specific project. A CLI token identifies its own project. */
@@ -355,6 +364,19 @@ export interface HttpzDataResponseDistributionv1CancelBuildUploadResponse {
    */
   code?: number;
   data?: Distributionv1CancelBuildUploadResponse;
+  /** @default true */
+  success?: boolean;
+}
+
+export interface HttpzDataResponseDistributionv1CleanupProjectBuildsResponse {
+  /**
+   * Code is an optional application-specific code for a successful result.
+   * WithJson never sets it, so it is omitted unless a handler that builds
+   * the envelope itself fills it in.
+   * @default 0
+   */
+  code?: number;
+  data?: Distributionv1CleanupProjectBuildsResponse;
   /** @default true */
   success?: boolean;
 }
@@ -727,6 +749,9 @@ export type ProjectsAccessUpdateData =
 
 export type ProjectsBuildsListData =
   HttpzDataResponseDistributionv1ListProjectBuildsResponse;
+
+export type ProjectsBuildsCleanupCreateData =
+  HttpzDataResponseDistributionv1CleanupProjectBuildsResponse;
 
 export type ProjectsTokensListData =
   HttpzDataResponseDistributionv1ListTokensResponse;
@@ -1400,6 +1425,30 @@ export class Api<SecurityDataType extends unknown> {
         path: `/v1/projects/${projectId}/builds`,
         method: "GET",
         query: query,
+        secure: true,
+        type: ContentType.Json,
+        format: "json",
+        ...params,
+      }),
+
+    /**
+     * @description Deletes every published build of the project except the newest keep_latest ones.
+     *
+     * @tags distribution.v1, distribution.v1.ProjectService
+     * @name ProjectsBuildsCleanupCreate
+     * @summary CleanupProjectBuilds
+     * @request POST:/v1/projects/{project_id}/builds/cleanup
+     * @secure
+     */
+    projectsBuildsCleanupCreate: (
+      projectId: string,
+      request: Distributionv1CleanupProjectBuildsRequest,
+      params: RequestParams = {},
+    ) =>
+      this.http.request<ProjectsBuildsCleanupCreateData, HttpzErrorResponse>({
+        path: `/v1/projects/${projectId}/builds/cleanup`,
+        method: "POST",
+        body: request,
         secure: true,
         type: ContentType.Json,
         format: "json",

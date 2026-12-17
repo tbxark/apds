@@ -155,6 +155,18 @@ func (s *Service) ListProjectBuilds(ctx context.Context, req *distributionv1.Lis
 	}, nil
 }
 
+func (s *Service) CleanupProjectBuilds(ctx context.Context, req *distributionv1.CleanupProjectBuildsRequest) (*distributionv1.CleanupProjectBuildsResponse, error) {
+	id, err := projectID(req.GetProjectId())
+	if err != nil {
+		return nil, err
+	}
+	removed, err := s.uc.CleanupBuilds(ctx, id, int(req.GetKeepLatest()))
+	if err != nil {
+		return nil, mapProject(err)
+	}
+	return &distributionv1.CleanupProjectBuildsResponse{RemovedCount: removed}, nil
+}
+
 func (s *Service) projectWithSummary(ctx context.Context, row *ent.Project) *distributionv1.Project {
 	summaries, err := s.uc.ProjectSummaries(ctx, []*ent.Project{row})
 	if err != nil {

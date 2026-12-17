@@ -345,20 +345,48 @@ func (u *Usecase) EnforceProjectRetention(ctx context.Context, projectID int64, 
 	if maxBuilds <= 0 {
 		return
 	}
+	if _, err := u.deleteOlderReadyBuilds(ctx, projectID, maxBuilds); err != nil {
+		log.Warn("retention cleanup failed", log.Int64("project_id", projectID), log.Err(err))
+	}
+}
+
+// CleanupBuilds deletes every ready build of the project except the newest keepLatest
+// ones and reports how many were removed. Pending uploads are left to the sweeper.
+func (u *Usecase) CleanupBuilds(ctx context.Context, projectID int64, keepLatest int) (int64, error) {
+	if keepLatest < 1 || keepLatest > 1000 {
+		return 0, ErrInvalidParameter
+	}
+	if _, err := u.Project(ctx, projectID); err != nil {
+		return 0, err
+	}
+	return u.deleteOlderReadyBuilds(ctx, projectID, keepLatest)
+}
+
+// deleteOlderReadyBuilds keeps going after a failed delete and returns the joined errors.
+func (u *Usecase) deleteOlderReadyBuilds(ctx context.Context, projectID int64, keep int) (int64, error) {
 	excess, err := u.db.Build.Query().
 		Where(build.ProjectIDEQ(projectID), build.StatusEQ(build.StatusReady)).
 		Order(build.ByID(sql.OrderDesc())).
-		Offset(maxBuilds).
+		Offset(keep).
 		All(ctx)
 	if err != nil {
-		log.Warn("retention query failed", log.Int64("project_id", projectID), log.Err(err))
-		return
+		return 0, err
 	}
+	var (
+		removed int64
+		errs    []error
+	)
 	for _, row := range excess {
-		if err := u.Delete(ctx, row.UploadID); err != nil && !errors.Is(err, ErrBuildNotFound) {
-			log.Warn("retention delete failed", log.String("upload_id", row.UploadID), log.Err(err))
+		err := u.Delete(ctx, row.UploadID)
+		switch {
+		case err == nil:
+			removed++
+		case errors.Is(err, ErrBuildNotFound):
+		default:
+			errs = append(errs, fmt.Errorf("%s: %w", row.UploadID, err))
 		}
 	}
+	return removed, errors.Join(errs...)
 }
 
 func (u *Usecase) allocateSlug(ctx context.Context, requested, name, bundleID, platform string, excludeID int64) (string, error) {

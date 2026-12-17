@@ -3,7 +3,7 @@ import { Trans, useTranslation } from 'react-i18next'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { FormEvent } from 'react'
 import {
-  ArrowUpRight, Boxes, CheckCircle2, Clock3, Download, FileText, HardDrive, History, KeyRound,
+  ArrowUpRight, Boxes, CheckCircle2, Clock3, Download, Eraser, FileText, HardDrive, History, KeyRound,
   Link2, Loader2, Plus, QrCode, Search, Send, Settings2, ShieldCheck, Terminal, Trash2, Upload, Webhook,
 } from 'lucide-react'
 import { Badge } from '@/components/ui/badge'
@@ -45,6 +45,10 @@ type ProjectProps = {
 }
 
 const tabIcons = { builds: Boxes, tokens: KeyRound, settings: Settings2 }
+
+// Bounds mirror keep_latest validation in proto/distribution/v1/project.proto.
+const defaultKeepLatest = 10
+const maxKeepLatest = 1000
 
 interface DetailProps extends ProjectProps {
   tab: ProjectTab
@@ -246,6 +250,9 @@ function Builds({
   const [error, setError] = useState('')
   const [sharing, setSharing] = useState<Distributionv1GetBuildResponse>()
   const [inspecting, setInspecting] = useState<Distributionv1GetBuildResponse>()
+  const [cleaning, setCleaning] = useState(false)
+  const [keepLatest, setKeepLatest] = useState('')
+  const [cleanupError, setCleanupError] = useState('')
   const { notify } = useToast()
 
   const loadBuilds = useCallback(async (signal: AbortSignal) => {
@@ -318,6 +325,38 @@ function Builds({
     }
   }
 
+  function openCleanup() {
+    setKeepLatest(String(project.max_builds || defaultKeepLatest))
+    setCleanupError('')
+    setCleaning(true)
+  }
+
+  async function cleanup(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    const keep = Number(keepLatest)
+    if (!Number.isInteger(keep) || keep < 1 || keep > maxKeepLatest) {
+      setCleanupError(t('builds.cleanup.invalid', { max: maxKeepLatest }))
+      return
+    }
+    setBusy(true)
+    setCleanupError('')
+    try {
+      const { data } = await client.v1.projectsBuildsCleanupCreate(project.id, { keep_latest: keep })
+      setCleaning(false)
+      setPage(0)
+      reload(value => value + 1)
+      onRefreshProjects()
+      notify(t('builds.cleanup.done', { count: data.data?.removed_count ?? 0 }))
+    } catch (err) {
+      // Some builds may already be gone when a delete fails midway.
+      setCleanupError(errorMessage(err))
+      reload(value => value + 1)
+      onRefreshProjects()
+    } finally {
+      setBusy(false)
+    }
+  }
+
   return (
     <Card className="gap-0 pb-0">
       <CardHeader className="gap-3 pb-4">
@@ -344,6 +383,9 @@ function Builds({
                 </SelectGroup>
               </SelectContent>
             </Select>
+            <Button type="button" variant="outline" onClick={openCleanup} disabled={busy}>
+              <Eraser />{t('builds.cleanup.button')}
+            </Button>
           </div>
         </div>
 
@@ -522,6 +564,40 @@ function Builds({
             onRefreshProjects()
           }}
         />
+      ) : null}
+
+      {cleaning ? (
+        <Modal
+          title={t('builds.cleanup.title')}
+          description={t('builds.cleanup.desc')}
+          close={() => setCleaning(false)}
+          busy={busy}
+        >
+          <form className="grid gap-4" onSubmit={cleanup}>
+            <div className="grid gap-2">
+              <Label htmlFor="cleanup-keep">{t('builds.cleanup.keepLatest')}</Label>
+              <Input
+                id="cleanup-keep"
+                type="number"
+                inputMode="numeric"
+                min={1}
+                max={maxKeepLatest}
+                value={keepLatest}
+                onChange={e => setKeepLatest(e.target.value)}
+                required
+                autoFocus
+              />
+              <p className="text-xs text-muted-foreground">{t('builds.cleanup.hint')}</p>
+            </div>
+            {cleanupError ? <ErrorAlert message={cleanupError} /> : null}
+            <DialogFooter>
+              <Button variant="outline" type="button" onClick={() => setCleaning(false)} disabled={busy}>{t('common.cancel')}</Button>
+              <Button variant="destructive" type="submit" disabled={busy}>
+                {busy ? t('builds.cleanup.running') : t('builds.cleanup.confirm')}
+              </Button>
+            </DialogFooter>
+          </form>
+        </Modal>
       ) : null}
     </Card>
   )
