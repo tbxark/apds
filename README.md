@@ -1,64 +1,166 @@
 # <img src="web/public/assets/apds.svg" width="36" height="36" alt="" align="top"> APDS
 
-APDS is a self-hosted service for distributing iOS and Android builds. Register an app in the management console, upload from the browser or CLI, and share the installation link for that version.
+APDS is a self-hosted service for distributing iOS and Android builds. Register an app in the management console, upload builds from the browser or the CLI, and share the installation link for each version.
 
-## Run locally
+- One link per version (`/get/<upload_id>`) and a stable latest-version link per project (`/p/<slug>`).
+- Public or password-protected downloads, set per project.
+- Upload tokens scoped to a single project, for CI.
+- Release notes, build retention limits, and publish webhooks.
+- A built-in iPhone UDID lookup page.
 
-Use the Go version in `go.mod` and Node.js 24.
+## Quick start
 
-```sh
-make install
-make gen/all
-make gen/conf
-npm --prefix web ci --include=dev
-make gen/dts
-```
+1. [Deploy the server](#deploy) and sign in to the console as the administrator.
+2. Create a project, then issue an upload token for it.
+3. [Install the CLI](#cli) and upload a build:
 
-Configure the administrator in `config.json`. The default username is `admin`. Set `distribution.admin.password` or pass `APDS_ADMIN_PASSWORD` in the server environment. Use a strong password of 8 to 128 characters. Administrator sessions and the signing key are persisted in SQLite across restarts; you may optionally override the signing secret with `distribution.signing_secret` or `APDS_SIGNING_SECRET`.
+   ```sh
+   go install github.com/tbxark/apds/cmd/apds@latest
+   APDS_SERVER=https://apps.example.com APDS_TOKEN=<token> apds upload App.ipa
+   ```
 
-```sh
-go run ./cmd/app --config ./config.json
-npm --prefix web run dev
-```
-
-Run the Go server and Vite in separate terminals. Open the URL printed by Vite and sign in with the administrator account.
-
-## Projects and access
-
-Create a project with a platform and app identifier. Use the Android package name or iOS bundle identifier from the built app. Each platform and identifier pair is unique. Choose public downloads or set a project password before issuing upload tokens or uploading a build.
-
-From the project page, administrators can upload packages (with live progress and optional release notes), view, search, edit notes, and delete builds (single or batch), configure project metadata, short links (`/p/<slug>`), build retention limits, download access, publish webhooks, and issue or revoke upload tokens. Each token belongs to one project and its secret is shown once.
-
-Each published version has its own installation link (`/get/<upload_id>`), and each project also provides a stable latest-version link (`/p/<slug>`) with collapsible version history. Extracted app icons are served at `/icons/<upload_id>` under the same project access rules. Every link uses the project's current download policy. A correct password unlocks that project in the browser for 30 minutes. Changing the password or switching between public and password-protected downloads invalidates existing unlocks and any temporary download links. The server also checks authorization on the iOS manifest, icon, and package file routes.
-
-## Find an iPhone UDID
-
-Open `/udid` in Safari on the iPhone, or scan the QR code on that page from a computer. The same tool is linked from iOS installation pages when `distribution.public_base_url` uses HTTPS. No account is required. Download the unsigned profile only if you trust the site, then open Settings → Profile Downloaded and install it within 8 minutes. Copy the UDID in Safari before leaving the result page.
-
-APDS requests only the UDID. It checks the CMS signature and a single-use challenge, without authenticating the signer against an Apple trust chain. Use the result for display only. APDS keeps it in memory until the first view or for 5 minutes, whichever comes first. Restarting the server invalidates pending lookups. Keep callback bodies and `/udid/result/` tokens out of reverse proxy logs.
-
-## CLI
-
-Obtain a project upload token from the administrator. Set `APDS_SERVER` and `APDS_TOKEN`, or pass `--server` and `--token-file` before the command.
-
-```sh
-go run ./cmd/apds upload path/to/App.ipa
-go run ./cmd/apds upload --notes "Fix login crash" path/to/App.ipa
-go run ./cmd/apds --json upload --notes-file CHANGELOG.txt path/to/App.apk
-```
-
-Use the token for the package's project. APDS checks the platform and the identifier parsed from the uploaded package before publishing it. The CLI prints the installation link once the upload is confirmed.
+4. Open the printed installation link on the device.
 
 ## Deploy
 
-Run `make build` for a server with the console embedded and a separate CLI binary. For a container, create `config.json` and run `docker compose up --build -d`. Keep the database and package files on a persistent volume and use one server instance per database and storage directory.
+### Configuration
 
-To deploy to a Linux host over SSH as a systemd user service, copy `.env.example` to `.env`, fill in the host and public URL, and run `make deploy`. The first deploy also needs `APDS_ADMIN_PASSWORD` to write the remote `config.json`; later deploys keep that file and roll back automatically if the health check fails.
+The server reads a JSON config file. Any field you leave out falls back to its default, so a minimal `config.json` is enough:
 
-Serve the administrator console and its API on the same HTTPS origin. Forward `/auth`, `/v1`, `/get`, `/p`, `/udid`, `/icons`, `/files`, and `/uploads` to APDS. Configure `distribution.public_base_url` and `distribution.fileserver.get_base` with HTTPS URLs reachable from the installing devices. Set `distribution.fileserver.put_base` to the upload URL reachable from the console and CLI. The proxy must allow bodies up to the configured upload limit. Configure it to omit query strings on `/get`, `/p`, `/icons`, and `/files` and to preserve APDS's `Cache-Control` headers. Use packages signed for the intended devices.
+```json
+{
+  "distribution": {
+    "admin": { "password": "change-me-to-a-strong-password" },
+    "public_base_url": "https://apps.example.com",
+    "fileserver": {
+      "put_base": "https://apps.example.com/uploads",
+      "get_base": "https://apps.example.com/files"
+    }
+  }
+}
+```
 
-The project-based model starts with a fresh database. If you have a pre-project development database, configure a new `distribution.database.path` and `distribution.storage.root_dir` for this version.
+| Setting | Meaning |
+| --- | --- |
+| `distribution.admin.username` / `password` | Console administrator. The username defaults to `admin`. The password must be 8 to 128 characters; you can pass it as `APDS_ADMIN_PASSWORD` instead of writing it to the file. |
+| `distribution.public_base_url` | HTTPS origin that users open in a browser. |
+| `distribution.fileserver.get_base` | HTTPS URL that installing devices download packages from. |
+| `distribution.fileserver.put_base` | Upload URL reachable from the console and the CLI. |
+| `distribution.database.path`, `distribution.storage.root_dir` | SQLite database and package storage. They default to `./var/apds.db` and `./var/uploads`. |
+| `distribution.upload.max_bytes` | Upload size limit. The default is 512 MiB. |
 
-## Verify
+Administrator sessions and the signing key are stored in SQLite, so they survive restarts. To override the signing secret, set `distribution.signing_secret` or `APDS_SIGNING_SECRET`.
 
-Run `make check`, `make web/lint`, and `make codegen-check`. After editing the API contract, run `make gen/dts` and `make codegen-baseline`.
+### Docker
+
+```sh
+git clone https://github.com/tbxark/apds.git
+cd apds
+# create config.json as above
+APDS_ADMIN_PASSWORD='your-password' docker compose up --build -d
+```
+
+The container listens on port 8899 and keeps its database and packages in `./var`. Keep that directory on a persistent volume, and run one server instance per database and storage directory.
+
+### systemd over SSH
+
+To deploy to a Linux host as a systemd user service, copy `.env.example` to `.env`, fill in `DEPLOY_HOST` and `PUBLIC_BASE_URL`, and run:
+
+```sh
+make deploy
+```
+
+The first deploy also needs `APDS_ADMIN_PASSWORD` to write the remote `config.json`. Later deploys keep that file and roll back automatically if the health check fails. This path builds from source, so it needs Go and Node.js 24 on the machine you deploy from.
+
+### Build from source
+
+`make build` produces a server with the console embedded and a separate CLI binary in `build/`.
+
+### Reverse proxy
+
+Serve the console and its API on the same HTTPS origin. Forward `/auth`, `/v1`, `/get`, `/p`, `/udid`, `/icons`, `/files`, and `/uploads` to APDS.
+
+- Allow request bodies up to the configured upload limit.
+- Omit query strings on `/get`, `/p`, `/icons`, and `/files` in your access logs.
+- Preserve APDS's `Cache-Control` headers.
+- Sign iOS builds for the devices that will install them.
+
+If you upgrade from a development database that predates projects, point `distribution.database.path` and `distribution.storage.root_dir` at new locations. The project-based model starts with a fresh database.
+
+## Projects and access
+
+Create a project with a platform and an app identifier: the Android package name or the iOS bundle identifier of the built app. Each platform and identifier pair is unique. Choose public downloads, or set a project password, before you issue upload tokens or upload a build.
+
+From the project page, administrators can:
+
+- upload packages with live progress and optional release notes;
+- view, search, edit notes on, and delete builds, one at a time or in batches;
+- configure project metadata, the short link (`/p/<slug>`), build retention limits, download access, and publish webhooks;
+- issue and revoke upload tokens. Each token belongs to one project, and its secret is shown once.
+
+Every version has its own installation link (`/get/<upload_id>`). Each project also has a stable latest-version link (`/p/<slug>`) with a collapsible version history. Extracted app icons are served at `/icons/<upload_id>` under the same access rules.
+
+Every link follows the project's current download policy. A correct password unlocks that project in the browser for 30 minutes. Changing the password, or switching between public and password-protected downloads, invalidates existing unlocks and temporary download links. The server also checks authorization on the iOS manifest, icon, and package file routes.
+
+## CLI
+
+The `apds` CLI uploads builds from a terminal or a CI job.
+
+### Install
+
+```sh
+go install github.com/tbxark/apds/cmd/apds@latest
+```
+
+This needs the Go version in [`go.mod`](go.mod) or newer. The binary goes to `$(go env GOPATH)/bin`, usually `~/go/bin`. Add that directory to your `PATH` if `apds` is not found. Re-run the command to update.
+
+If you build from a checkout, `make install/apds` installs the same binary, and `make build` also writes it to `build/`.
+
+### Configure
+
+You need the server URL and a project upload token, which an administrator issues from the project page. Provide them in any of these ways. Each list is in priority order.
+
+| | Server | Token |
+| --- | --- | --- |
+| 1 | `--server URL` | `--token-file PATH` |
+| 2 | `APDS_SERVER` | `APDS_TOKEN` |
+| 3 | `server` in the config file | `token` in the config file |
+
+The config file is `~/.config/apds/config.json`, or `$XDG_CONFIG_HOME/apds/config.json`. Use `--config PATH` or `APDS_CONFIG` to point elsewhere.
+
+```json
+{
+  "server": "https://apps.example.com",
+  "token": "<upload token>"
+}
+```
+
+The token is a secret. Keep the config file private (`chmod 600`), and in CI pass the token through a secret environment variable.
+
+### Upload
+
+```sh
+apds upload path/to/App.ipa
+apds upload --notes "Fix login crash" path/to/App.ipa
+apds --json upload --notes-file CHANGELOG.txt path/to/App.apk
+```
+
+Global flags such as `--server`, `--token-file`, `--config`, and `--json` go before the command. Use the token that belongs to the package's project. APDS checks the platform and the identifier parsed from the package before it publishes the build. Once the upload is confirmed, the CLI prints the installation link. With `--json` it prints the build as JSON, and on failure it exits with a non-zero status.
+
+## Find an iPhone UDID
+
+Open `/udid` in Safari on the iPhone, or scan the QR code on that page from a computer. iOS installation pages link to the same tool when `distribution.public_base_url` uses HTTPS. No account is required.
+
+1. Download the profile. Do this only if you trust the site; the profile is unsigned.
+2. Open Settings → Profile Downloaded and install it within 8 minutes.
+3. Copy the UDID in Safari before you leave the result page.
+
+APDS requests only the UDID. It checks the CMS signature and a single-use challenge, but it does not authenticate the signer against an Apple trust chain, so use the result for display only. APDS keeps the UDID in memory until the first view or for 5 minutes, whichever comes first. Restarting the server invalidates pending lookups. Keep callback bodies and `/udid/result/` tokens out of reverse proxy logs.
+
+## Contributing
+
+To run APDS locally or work on the code, see [CONTRIBUTING.md](CONTRIBUTING.md).
+
+## License
+
+APDS is released under the [MIT License](LICENSE).

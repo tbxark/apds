@@ -102,7 +102,7 @@ gen/proto: ## Generate proto files and run protoc plugins
 .PHONY: gen/docs gen/dts
 
 gen/docs: gen/proto ## Generate distribution Swagger JSON
-	$(SWAG_CLI) init -d ./docs,./api/distribution/v1,./internal/server/mount -g distribution.swagger.go --tags distribution.v1 --instanceName Distribution --output ./swagger/distribution --outputTypes json --parseDependency
+	GODEBUG=gotypesalias=1 $(SWAG_CLI) init -d ./docs,./api/distribution/v1,./internal/server/mount -g distribution.swagger.go --tags distribution.v1 --instanceName Distribution --output ./swagger/distribution --outputTypes json --parseDependency
 
 gen/dts: gen/docs ## Generate the web TypeScript API client
 	cd web && npm run gen:api
