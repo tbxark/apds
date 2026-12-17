@@ -1,14 +1,28 @@
+name: apds
+
 services:
-  app:
+  apds:
     build:
       context: .
-      dockerfile: cmd/server/Dockerfile
+      args:
+        BUILD_VERSION: ${BUILD_VERSION:-}
+    # Published on loopback only: iOS installs need HTTPS, so put a reverse
+    # proxy in front (see "Reverse proxy" in the README). To expose the port
+    # directly, change this to "8899:8899".
     ports:
-      - "8899:8899"
+      - "127.0.0.1:8899:8899"
     # The ./var paths in config.json (database, uploads, logs) resolve against
-    # working_dir; mount it so data survives container rebuilds.
+    # working_dir; mount it so data survives container rebuilds. Run a single
+    # instance per ./var directory.
     working_dir: /app
     volumes:
-      - ./config.json:/config/config.json
+      # api.http.address must be 0.0.0.0:8899 in this config: the example's
+      # 127.0.0.1 is unreachable through the published port.
+      - ./config.json:/config/config.json:ro
       - ./var:/app/var
-    restart: always
+    restart: unless-stopped
+    logging:
+      driver: json-file
+      options:
+        max-size: 10m
+        max-file: "3"

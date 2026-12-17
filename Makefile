@@ -21,7 +21,7 @@ BUILD_PLATFORMS ?= linux/amd64 linux/arm64
 # ---------- Docker Config ----------
 DOCKER_VER      ?= $(BUILD_TAG)_$(BUILD_TIME)
 DOCKER_IMAGE    ?= ghcr.io/tbxark/$(MODULE_NAME):${DOCKER_VER}
-DOCKER_FILE     ?= cmd/server/Dockerfile
+DOCKER_FILE     ?= Dockerfile
 
 # ---------- Go Build Config ----------
 LD_FLAGS        ?= -X $(MODULE)/internal/config.BuildVersion=$(BUILD_VER)

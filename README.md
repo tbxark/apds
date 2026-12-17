@@ -96,7 +96,7 @@ cd apds
 docker compose up --build -d
 ```
 
-The container listens on port 8899 and keeps its database and packages in `./var`. Keep that directory on a persistent volume, and run one server instance per database and storage directory.
+Set `api.http.address` to `0.0.0.0:8899` in the `config.json` you mount: the `127.0.0.1` default in `config.example.json` is not reachable through the published port. The container listens on port 8899, published on the host's loopback only so a [reverse proxy](#reverse-proxy) can terminate HTTPS in front of it, and keeps its database and packages in `./var`. Keep that directory on a persistent volume, and run one server instance per database and storage directory.
 
 ### systemd over SSH
 

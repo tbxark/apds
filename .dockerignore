@@ -10,6 +10,7 @@
 /swagger
 /devops
 /config.json
+/config.deploy.json
 /.env
 /.env.*
 /code_review
