@@ -1,0 +1,59 @@
+{
+  "log": {
+    "file": {
+      "file_name": "./var/log/apds.log",
+      "max_size": 10,
+      "max_backups": 10,
+      "max_age": 10
+    },
+    "console": {
+      "disable": false
+    },
+    "level": "info"
+  },
+  "api": {
+    "http": {
+      "address": "127.0.0.1:8899",
+      "trusted_proxies": [
+        "127.0.0.1"
+      ]
+    }
+  },
+  "distribution": {
+    "public_base_url": "https://apps.example.com",
+    "fileserver": {
+      "put_base": "https://apps.example.com/uploads",
+      "get_base": "https://apps.example.com/files",
+      "key_ttl_seconds": 300
+    },
+    "database": {
+      "path": "./var/apds.db",
+      "auto_migrate": true,
+      "worker_id": 1
+    },
+    "storage": {
+      "root_dir": "./var/uploads"
+    },
+    "upload": {
+      "max_bytes": 536870912
+    },
+    "admin": {
+      "username": "admin",
+      "password_hash": "",
+      "github": {
+        "client_id": "",
+        "client_secret": "",
+        "allowed_users": []
+      }
+    },
+    "install_page": {
+      "title": "App Distribution",
+      "logo_url": ""
+    },
+    "sweep": {
+      "enabled": true,
+      "interval_seconds": 3600,
+      "pending_ttl_seconds": 86400
+    }
+  }
+}

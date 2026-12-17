@@ -1,10 +1,13 @@
 package config
 
 import (
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/tbxark/apds/internal/pkg/access"
 )
 
 func TestNewEmptyConfigProvidesUsableDefaults(t *testing.T) {
@@ -72,6 +75,53 @@ func TestNewConfigValidatesGitHubSignIn(t *testing.T) {
 	github := config.Distribution.Admin.GitHub
 	if github.ClientSecret != "s" || len(github.AllowedUsers) != 1 || github.AllowedUsers[0] != "Octo" {
 		t.Errorf("github = %+v, want secret and normalized user", github)
+	}
+}
+
+func TestNewConfigValidatesAdminPasswordHash(t *testing.T) {
+	cases := map[string]string{
+		"no longer supported": `{"distribution":{"admin":{"password":"plaintext-pw"}}}`,
+		"not a bcrypt hash":   `{"distribution":{"admin":{"password_hash":"plaintext-pw"}}}`,
+	}
+	for want, content := range cases {
+		if _, err := NewConfig(writeConfig(t, content)); err == nil || !strings.Contains(err.Error(), want) {
+			t.Errorf("NewConfig(%s) error = %v, want %q", content, err, want)
+		}
+	}
+	hash, err := access.HashAdminPassword("long-enough-password")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := NewConfig(writeConfig(t, `{"distribution":{"admin":{"password_hash":"`+hash+`"}}}`)); err != nil {
+		t.Fatalf("NewConfig() with a bcrypt hash: %v", err)
+	}
+}
+
+// TestExampleConfigLoads keeps config.example.json in step with the config
+// structs. It only needs a sign-in method filled in.
+func TestExampleConfigLoads(t *testing.T) {
+	raw, err := os.ReadFile("../../config.example.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := NewConfig(writeConfig(t, string(raw))); err != nil {
+		t.Fatalf("NewConfig(example) error = %v", err)
+	}
+	var doc map[string]map[string]any
+	if err := json.Unmarshal(raw, &doc); err != nil {
+		t.Fatal(err)
+	}
+	hash, err := access.HashAdminPassword("long-enough-password")
+	if err != nil {
+		t.Fatal(err)
+	}
+	doc["distribution"]["admin"].(map[string]any)["password_hash"] = hash
+	filled, err := json.Marshal(doc)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := NewConfig(writeConfig(t, string(filled))); err != nil {
+		t.Fatalf("NewConfig(example with a password hash) error = %v", err)
 	}
 }
 

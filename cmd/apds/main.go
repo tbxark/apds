@@ -28,8 +28,11 @@ func run(args []string, stdout, stderr io.Writer) int {
 		return exitUsage
 	}
 	if len(rest) == 0 {
-		outln(stderr, "usage: apds [--server URL] [--token-file PATH] [--config PATH] [--json] upload [--notes TEXT | --notes-file PATH] <file>")
+		outln(stderr, "usage: apds [--server URL] [--token-file PATH] [--config PATH] [--json] upload [--notes TEXT | --notes-file PATH] <file>\n       apds hash-password [--generate]")
 		return exitUsage
+	}
+	if rest[0] == "hash-password" {
+		return cmdHashPassword(rest[1:], stdout, stderr)
 	}
 	cfg, err := loadSettings(flags)
 	if err != nil {

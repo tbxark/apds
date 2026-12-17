@@ -1,8 +1,13 @@
 #!/usr/bin/env bash
 # Build APDS and deploy it to a remote Linux host over SSH as a systemd --user
-# service. Re-runnable for updates: the remote config.json is kept, binaries are
-# uploaded as timestamped releases, and the app/apds symlinks switch atomically.
-# A failed health check rolls the symlinks back to the previous release.
+# service. Re-runnable for updates: binaries are uploaded as timestamped
+# releases, the app/apds symlinks switch atomically, and the local deploy config
+# is copied to the host as config.json whenever it differs. A failed health
+# check rolls the symlinks and config.json back to the previous release.
+#
+# The deploy config is a file you write and keep out of git (config.deploy.json
+# by default; it holds the server's real paths, URLs and secrets). It is copied
+# as is, never generated or edited. See config_gen.json for every setting.
 #
 # Settings come from DEPLOY_ENV_FILE (default .env in the repository root; see
 # .env.example). Variables already set in the environment take precedence.
@@ -12,18 +17,11 @@
 #
 # Required:
 #   DEPLOY_HOST          SSH destination (host alias or user@host)
-#   PUBLIC_BASE_URL      browser-facing HTTPS origin, e.g. https://apps.example.com
-# Required only to write the initial remote config.json:
-#   APDS_ADMIN_PASSWORD  administrator password, 8-128 characters
 # Optional:
+#   DEPLOY_CONFIG=config.deploy.json     (local file copied to the host)
 #   SERVICE_NAME=apds
 #   DEPLOY_DIR=$HOME/$SERVICE_NAME       (remote, absolute)
-#   DATA_DIR=$DEPLOY_DIR/data            (remote, absolute)
-#   PUT_BASE_URL=$PUBLIC_BASE_URL/uploads
-#   GET_BASE_URL=$PUBLIC_BASE_URL/files
-#   APDS_ADMIN_USERNAME=admin
-#   APDS_HTTP_ADDRESS=127.0.0.1:8899
-#   HEALTH_URL=http://127.0.0.1:<port>/healthz
+#   HEALTH_URL=http://127.0.0.1:<port>/healthz   (default: from api.http.address)
 #   GOOS=linux  GOARCH=<detected from the remote host>
 #   SKIP_WEB=0  KEEP_RELEASES=5
 #
@@ -66,14 +64,22 @@ elif [[ "$DEPLOY_ENV_FILE" != ".env" ]]; then
 fi
 
 [[ -n "${DEPLOY_HOST:-}" ]] || die "DEPLOY_HOST is required (set it in $DEPLOY_ENV_FILE; see .env.example)"
-[[ -n "${PUBLIC_BASE_URL:-}" ]] || die "PUBLIC_BASE_URL is required (set it in $DEPLOY_ENV_FILE; see .env.example)"
+
+DEPLOY_CONFIG="${DEPLOY_CONFIG:-config.deploy.json}"
+[[ -f "$DEPLOY_CONFIG" ]] || die "deploy config $DEPLOY_CONFIG not found; write one (see config_gen.json for the settings) or set DEPLOY_CONFIG"
+
+# Read the two values the script needs from the config. The file is not changed.
+CONFIG_INFO="$(python3 - "$DEPLOY_CONFIG" <<'PY'
+import json, sys
+
+config = json.load(open(sys.argv[1], encoding="utf-8"))
+print(config.get("distribution", {}).get("public_base_url", ""))
+print(config.get("api", {}).get("http", {}).get("address") or "0.0.0.0:8899")
+PY
+)" || die "$DEPLOY_CONFIG is not valid JSON"
+{ read -r PUBLIC_BASE_URL; read -r HTTP_ADDRESS; } <<<"$CONFIG_INFO"
 
 SERVICE_NAME="${SERVICE_NAME:-apds}"
-PUBLIC_BASE_URL="${PUBLIC_BASE_URL%/}"
-PUT_BASE_URL="${PUT_BASE_URL:-${PUBLIC_BASE_URL}/uploads}"
-GET_BASE_URL="${GET_BASE_URL:-${PUBLIC_BASE_URL}/files}"
-APDS_ADMIN_USERNAME="${APDS_ADMIN_USERNAME:-admin}"
-APDS_HTTP_ADDRESS="${APDS_HTTP_ADDRESS:-127.0.0.1:8899}"
 SKIP_WEB="${SKIP_WEB:-0}"
 KEEP_RELEASES="${KEEP_RELEASES:-5}"
 SSH_OPTS=(-o BatchMode=yes -o ConnectTimeout=10)
@@ -82,9 +88,9 @@ SSH_OPTS=(-o BatchMode=yes -o ConnectTimeout=10)
 [[ "$KEEP_RELEASES" =~ ^[0-9]+$ && "$KEEP_RELEASES" -ge 1 ]] || die "KEEP_RELEASES must be a positive integer"
 
 if [[ -z "${HEALTH_URL:-}" ]]; then
-  health_host="${APDS_HTTP_ADDRESS%:*}"
-  health_port="${APDS_HTTP_ADDRESS##*:}"
-  if [[ -z "$health_host" || "$health_host" == "0.0.0.0" ]]; then
+  health_host="${HTTP_ADDRESS%:*}"
+  health_port="${HTTP_ADDRESS##*:}"
+  if [[ -z "$health_host" || "$health_host" == "0.0.0.0" || "$health_host" == "[::]" || "$health_host" == "::" ]]; then
     health_host="127.0.0.1"
   fi
   HEALTH_URL="http://${health_host}:${health_port}/healthz"
@@ -106,12 +112,8 @@ read -r REMOTE_HOME REMOTE_ARCH <<<"$REMOTE_INFO"
 
 DEPLOY_DIR="${DEPLOY_DIR:-${REMOTE_HOME}/${SERVICE_NAME}}"
 DEPLOY_DIR="${DEPLOY_DIR%/}"
-DATA_DIR="${DATA_DIR:-${DEPLOY_DIR}/data}"
-DATA_DIR="${DATA_DIR%/}"
-for path in "$DEPLOY_DIR" "$DATA_DIR"; do
-  [[ "$path" == /* ]] || die "remote path $path must be absolute"
-  [[ "$path" != *"'"* ]] || die "remote path $path must not contain single quotes"
-done
+[[ "$DEPLOY_DIR" == /* ]] || die "remote path $DEPLOY_DIR must be absolute"
+[[ "$DEPLOY_DIR" != *"'"* ]] || die "remote path $DEPLOY_DIR must not contain single quotes"
 
 GOOS="${GOOS:-linux}"
 if [[ -z "${GOARCH:-}" ]]; then
@@ -150,80 +152,9 @@ CLI_NAME="apds-${RELEASE}-${GOOS}-${GOARCH}"
 cp "$TMP/bin/app" "$TMP/$APP_NAME"
 cp "$TMP/bin/apds" "$TMP/$CLI_NAME"
 
-# ---------- Prepare remote directories and initial config ----------
-ssh_run "mkdir -p '$DEPLOY_DIR' '$DEPLOY_DIR/var/log' '$DATA_DIR' '$DATA_DIR/uploads' \"\$HOME/.config/systemd/user\""
-
-if ! ssh_run "test -f '$DEPLOY_DIR/config.json'"; then
-  if [[ -z "${APDS_ADMIN_PASSWORD:-}" ]]; then
-    die "remote $DEPLOY_DIR/config.json does not exist; set APDS_ADMIN_PASSWORD (8-128 chars) for initial setup"
-  fi
-  if (( ${#APDS_ADMIN_PASSWORD} < 8 || ${#APDS_ADMIN_PASSWORD} > 128 )); then
-    die "APDS_ADMIN_PASSWORD must be 8-128 characters"
-  fi
-  echo "writing initial remote config.json"
-  CONFIG_OUT="$TMP/config.json" DATA_DIR="$DATA_DIR" PUBLIC_BASE_URL="$PUBLIC_BASE_URL" \
-    PUT_BASE_URL="$PUT_BASE_URL" GET_BASE_URL="$GET_BASE_URL" \
-    APDS_ADMIN_USERNAME="$APDS_ADMIN_USERNAME" APDS_ADMIN_PASSWORD="$APDS_ADMIN_PASSWORD" \
-    APDS_HTTP_ADDRESS="$APDS_HTTP_ADDRESS" python3 - <<'PY'
-import json, os
-
-config = {
-    "log": {
-        "file": {
-            "file_name": "./var/log/apds.log",
-            "max_size": 10,
-            "max_backups": 10,
-            "max_age": 10,
-        },
-        "console": {"disable": False},
-        "level": "info",
-    },
-    "api": {
-        "http": {
-            "address": os.environ["APDS_HTTP_ADDRESS"],
-            "cors": None,
-            "read_timeout_seconds": 0,
-            "idle_timeout_seconds": 0,
-            "max_body_bytes": 0,
-            "trusted_proxies": None,
-            "trust_request_id": False,
-        }
-    },
-    "distribution": {
-        "database": {
-            "path": os.path.join(os.environ["DATA_DIR"], "apds.db"),
-            "auto_migrate": True,
-            "worker_id": 1,
-        },
-        "storage": {"root_dir": os.path.join(os.environ["DATA_DIR"], "uploads")},
-        "fileserver": {
-            "put_base": os.environ["PUT_BASE_URL"],
-            "get_base": os.environ["GET_BASE_URL"],
-            "key_ttl_seconds": 300,
-        },
-        "upload": {"max_bytes": 536870912},
-        "public_base_url": os.environ["PUBLIC_BASE_URL"],
-        "signing_secret": "",
-        "admin": {
-            "username": os.environ["APDS_ADMIN_USERNAME"],
-            "password": os.environ["APDS_ADMIN_PASSWORD"],
-        },
-        "install_page": {"title": "App Distribution", "logo_url": ""},
-        "sweep": {
-            "enabled": True,
-            "interval_seconds": 3600,
-            "pending_ttl_seconds": 86400,
-        },
-    },
-}
-with open(os.environ["CONFIG_OUT"], "w", encoding="utf-8") as f:
-    json.dump(config, f, ensure_ascii=False, indent=2)
-    f.write("\n")
-PY
-  chmod 600 "$TMP/config.json"
-  upload_to "$TMP/config.json" ".config.json.tmp"
-  ssh_run "chmod 600 '$DEPLOY_DIR/.config.json.tmp' && mv -f '$DEPLOY_DIR/.config.json.tmp' '$DEPLOY_DIR/config.json'"
-fi
+# ---------- Prepare remote directories ----------
+# The server creates the database and storage directories named in the config.
+ssh_run "mkdir -p '$DEPLOY_DIR' '$DEPLOY_DIR/var/log' \"\$HOME/.config/systemd/user\""
 
 # ---------- Install/update systemd user unit ----------
 UNIT_CONTENT="[Unit]
@@ -249,6 +180,22 @@ printf '%s\n' "$UNIT_CONTENT" | ssh_run \
 PREV_APP="$(ssh_run "readlink '$DEPLOY_DIR/app' 2>/dev/null || true")"
 PREV_CLI="$(ssh_run "readlink '$DEPLOY_DIR/apds' 2>/dev/null || true")"
 
+# ---------- Sync config.json ----------
+local_sum() { shasum -a 256 "$1" 2>/dev/null | cut -d' ' -f1 || sha256sum "$1" | cut -d' ' -f1; }
+LOCAL_CONFIG_SUM="$(local_sum "$DEPLOY_CONFIG")"
+REMOTE_CONFIG_SUM="$(ssh_run "sha256sum '$DEPLOY_DIR/config.json' 2>/dev/null | cut -d' ' -f1 || true")"
+CONFIG_CHANGED=0
+if [[ "$LOCAL_CONFIG_SUM" != "$REMOTE_CONFIG_SUM" ]]; then
+  echo "syncing $DEPLOY_CONFIG to $DEPLOY_DIR/config.json"
+  upload_to "$DEPLOY_CONFIG" ".config.json.tmp"
+  ssh_run "set -e
+cd '$DEPLOY_DIR'
+chmod 600 .config.json.tmp
+if [ -f config.json ]; then cp -p config.json config.json.prev; fi
+mv -f .config.json.tmp config.json"
+  CONFIG_CHANGED=1
+fi
+
 echo "uploading ${APP_NAME} and ${CLI_NAME}"
 upload_to "$TMP/$APP_NAME" ".${APP_NAME}.tmp"
 upload_to "$TMP/$CLI_NAME" ".${CLI_NAME}.tmp"
@@ -273,10 +220,15 @@ systemctl --user restart '${SERVICE_NAME}.service'"
 
 if ! ssh_run "for i in \$(seq 1 40); do curl -fsS --max-time 2 '$HEALTH_URL' >/dev/null 2>&1 && exit 0; sleep 0.5; done; exit 1"; then
   echo "health check failed ($HEALTH_URL); rolling back" >&2
-  ssh_run bash -s -- "$DEPLOY_DIR" "$PREV_APP" "$PREV_CLI" "$SERVICE_NAME" <<'REMOTE' || true
+  ROLLBACK_CONFIG=0
+if [[ "$CONFIG_CHANGED" == "1" && -n "$REMOTE_CONFIG_SUM" ]]; then ROLLBACK_CONFIG=1; fi
+ssh_run bash -s -- "$DEPLOY_DIR" "$PREV_APP" "$PREV_CLI" "$SERVICE_NAME" "$ROLLBACK_CONFIG" <<'REMOTE' || true
 set -euo pipefail
-dir="$1"; prev_app="$2"; prev_cli="$3"; service="$4"
+dir="$1"; prev_app="$2"; prev_cli="$3"; service="$4"; rollback_config="$5"
 cd "$dir"
+if [[ "$rollback_config" == "1" ]]; then
+  mv -f config.json.prev config.json
+fi
 if [[ -n "$prev_app" ]]; then
   ln -sfn "$prev_app" .app.next
   mv -Tf .app.next app

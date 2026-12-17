@@ -3,8 +3,6 @@ services:
     build:
       context: .
       dockerfile: cmd/app/Dockerfile
-    environment:
-      - APDS_ADMIN_PASSWORD
     ports:
       - "8899:8899"
     # The ./var paths in config.json (database, uploads, logs) resolve against

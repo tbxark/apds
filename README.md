@@ -25,12 +25,12 @@ APDS is a self-hosted service for distributing iOS and Android builds. Register 
 
 ### Configuration
 
-The server reads a JSON config file. Any field you leave out falls back to its default, so a minimal `config.json` is enough:
+The server reads a JSON config file. [`config.example.json`](config.example.json) is a template to copy. Any field you leave out falls back to its default, so a minimal `config.json` is enough:
 
 ```json
 {
   "distribution": {
-    "admin": { "password": "change-me-to-a-strong-password" },
+    "admin": { "password_hash": "$2a$12$...output of apds hash-password..." },
     "public_base_url": "https://apps.example.com",
     "fileserver": {
       "put_base": "https://apps.example.com/uploads",
@@ -42,7 +42,7 @@ The server reads a JSON config file. Any field you leave out falls back to its d
 
 | Setting | Meaning |
 | --- | --- |
-| `distribution.admin.username` / `password` | Console administrator. The username defaults to `admin`. The password must be 8 to 128 characters; you can pass it as `APDS_ADMIN_PASSWORD` instead of writing it to the file. Optional when [GitHub sign-in](#github-sign-in) is configured. |
+| `distribution.admin.username` / `password_hash` | Console administrator. The username defaults to `admin`. `password_hash` is a bcrypt hash; [create it with `apds hash-password`](#admin-password). Optional when [GitHub sign-in](#github-sign-in) is configured. |
 | `distribution.admin.github` | Optional GitHub sign-in: `client_id`, `client_secret`, and `allowed_users`. |
 | `distribution.public_base_url` | HTTPS origin that users open in a browser. |
 | `distribution.fileserver.get_base` | HTTPS URL that installing devices download packages from. |
@@ -51,6 +51,18 @@ The server reads a JSON config file. Any field you leave out falls back to its d
 | `distribution.upload.max_bytes` | Upload size limit. The default is 512 MiB. |
 
 Administrator sessions and the signing key are stored in SQLite, so they survive restarts. To override the signing secret, set `distribution.signing_secret` or `APDS_SIGNING_SECRET`.
+
+### Admin password
+
+The config stores a bcrypt hash, never the password. Create the hash with the CLI:
+
+```sh
+apds hash-password              # prompts for a password twice, prints the hash
+apds hash-password --generate   # makes a random password, prints it to stderr and the hash to stdout
+echo -n 'secret-pass' | apds hash-password
+```
+
+Copy the printed `$2a$12$...` value into `distribution.admin.password_hash`. A password is 8 to 72 bytes. Changing the hash signs out every password session. Hashes from other bcrypt tools, such as `htpasswd -nbBC 12 "" 'password'` (drop the leading `:`), also work. Leave `password_hash` empty to turn password sign-in off.
 
 ### GitHub sign-in
 
@@ -73,7 +85,7 @@ You can sign in to the console with GitHub, with the administrator password, or 
    }
    ```
 
-`allowed_users` is required; without it every GitHub account would be an administrator. Removing a user from the list ends that user's sessions at the next request. Leave `admin.password` empty to turn password sign-in off.
+`allowed_users` is required; without it every GitHub account would be an administrator. Removing a user from the list ends that user's sessions at the next request. Leave `admin.password_hash` empty to turn password sign-in off.
 
 ### Docker
 
@@ -81,20 +93,24 @@ You can sign in to the console with GitHub, with the administrator password, or 
 git clone https://github.com/tbxark/apds.git
 cd apds
 # create config.json as above
-APDS_ADMIN_PASSWORD='your-password' docker compose up --build -d
+docker compose up --build -d
 ```
 
 The container listens on port 8899 and keeps its database and packages in `./var`. Keep that directory on a persistent volume, and run one server instance per database and storage directory.
 
 ### systemd over SSH
 
-To deploy to a Linux host as a systemd user service, copy `.env.example` to `.env`, fill in `DEPLOY_HOST` and `PUBLIC_BASE_URL`, and run:
+To deploy to a Linux host as a systemd user service:
 
-```sh
-make deploy
-```
+1. Copy `config.example.json` to `config.deploy.json` in the repository root and fill it in: your URLs, a [password hash](#admin-password) and/or [GitHub sign-in](#github-sign-in). It is gitignored, so it can hold secrets.
+2. Copy `.env.example` to `.env` and set `DEPLOY_HOST` (an SSH host alias or `user@host`).
+3. Run:
 
-The first deploy also needs `APDS_ADMIN_PASSWORD` to write the remote `config.json`. Later deploys keep that file and roll back automatically if the health check fails. This path builds from source, so it needs Go and Node.js 24 on the machine you deploy from.
+   ```sh
+   make deploy
+   ```
+
+`make deploy` copies `config.deploy.json` to the host as `config.json` whenever the two differ, and never generates or edits it. The server creates the database and storage directories named in the config. If the health check fails, the deploy rolls back both the binaries and `config.json`. This path builds from source, so it needs Go and Node.js 24 on the machine you deploy from.
 
 ### Build from source
 

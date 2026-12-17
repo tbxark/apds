@@ -14,11 +14,13 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
 	"github.com/tbxark/apds/internal/biz/distribution"
 	"github.com/tbxark/apds/internal/config"
+	"github.com/tbxark/apds/internal/pkg/access"
 	"github.com/tbxark/apds/internal/pkg/database"
 	"github.com/tbxark/apds/internal/pkg/httpsrv"
 	"github.com/tbxark/apds/internal/pkg/installpage"
@@ -397,6 +399,17 @@ func manifestLink(t *testing.T, page []byte) string {
 	return target.Query().Get("url")
 }
 
+var adminHash = sync.OnceValues(func() (string, error) { return access.HashAdminPassword("test-admin-password") })
+
+func testAdminHash(t *testing.T) string {
+	t.Helper()
+	hash, err := adminHash()
+	if err != nil {
+		t.Fatal(err)
+	}
+	return hash
+}
+
 func startServer(t *testing.T, dir string) (string, func()) {
 	t.Helper()
 	listener, err := net.Listen("tcp", "127.0.0.1:0")
@@ -417,7 +430,7 @@ func startServerAt(t *testing.T, dir, address string) (string, func()) {
 		FileServer:    config.FileServerConfig{PutBase: base + "/uploads", GetBase: base + "/files", KeyTTLSeconds: 300},
 		Upload:        config.UploadConfig{MaxBytes: 32 << 20},
 		PublicBaseURL: base,
-		Admin:         config.AdminConfig{Username: "admin", Password: "test-admin-password"},
+		Admin:         config.AdminConfig{Username: "admin", PasswordHash: testAdminHash(t)},
 		InstallPage:   config.InstallPageConfig{Title: "Test"},
 		Sweep:         config.SweepConfig{Enabled: false, IntervalSeconds: 3600, PendingTTLSeconds: 86400},
 	}

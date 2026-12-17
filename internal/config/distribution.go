@@ -10,6 +10,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/tbxark/apds/internal/pkg/access"
 	"github.com/tbxark/apds/internal/pkg/httpsrv"
 )
 
@@ -40,12 +41,16 @@ func (d Distribution) UDIDURL() string {
 }
 
 // AdminConfig configures console sign-in. Password sign-in is enabled by a
-// non-empty password, GitHub sign-in by a non-empty github.client_id. At least
-// one must be configured.
+// non-empty password_hash (a bcrypt hash from `apds hash-password`), GitHub
+// sign-in by a non-empty github.client_id. At least one must be configured.
 type AdminConfig struct {
-	Username string       `json:"username" yaml:"username"`
-	Password string       `json:"password" yaml:"password"`
-	GitHub   GitHubConfig `json:"github" yaml:"github"`
+	Username     string       `json:"username" yaml:"username"`
+	PasswordHash string       `json:"password_hash" yaml:"password_hash"`
+	GitHub       GitHubConfig `json:"github" yaml:"github"`
+
+	// Password is no longer accepted; it is kept so that a stale config fails
+	// loudly instead of silently turning password sign-in off.
+	Password string `json:"password,omitempty" yaml:"password,omitempty"`
 }
 
 // GitHubConfig is a GitHub OAuth app. Only the listed GitHub users may sign in.
@@ -171,6 +176,14 @@ func (d *Distribution) validate(http httpsrv.Options) error {
 		}
 		if ttl := int64(d.Sweep.PendingTTLSeconds); ttl < 60 || ttl > maxDurationSeconds {
 			return fmt.Errorf("sweep.pending_ttl_seconds: must be between 60 and %d", maxDurationSeconds)
+		}
+	}
+	if d.Admin.Password != "" {
+		return fmt.Errorf("admin.password is no longer supported: run `apds hash-password` and set admin.password_hash instead")
+	}
+	if hash := d.Admin.PasswordHash; hash != "" {
+		if err := access.ValidAdminHash(hash); err != nil {
+			return fmt.Errorf("admin.password_hash: %w", err)
 		}
 	}
 	if err := d.Admin.GitHub.validate(); err != nil {

@@ -40,12 +40,17 @@ type App struct {
 }
 
 func NewLifecycle(service *distsvc.Service, uc *biz.Usecase, files *fileserver.FileServer, db *database.Handle, pages *installpage.Renderer, conf config.Distribution, http api.Config) (api.Lifecycle, error) {
-	passwordLogin := conf.Admin.Password != ""
-	if passwordLogin && (strings.TrimSpace(conf.Admin.Username) == "" || !access.ValidPassword(conf.Admin.Password)) {
-		return api.Lifecycle{}, fmt.Errorf("distribution.admin.password must be 8–128 characters and distribution.admin.username must not be empty")
+	passwordLogin := conf.Admin.PasswordHash != ""
+	if passwordLogin {
+		if strings.TrimSpace(conf.Admin.Username) == "" {
+			return api.Lifecycle{}, fmt.Errorf("distribution.admin.username must not be empty")
+		}
+		if err := access.ValidAdminHash(conf.Admin.PasswordHash); err != nil {
+			return api.Lifecycle{}, fmt.Errorf("distribution.admin.password_hash: %w", err)
+		}
 	}
 	if !passwordLogin && !conf.Admin.GitHub.Enabled() {
-		return api.Lifecycle{}, fmt.Errorf("configure a sign-in method: an 8–128 character distribution.admin.password (or APDS_ADMIN_PASSWORD), or distribution.admin.github")
+		return api.Lifecycle{}, fmt.Errorf("configure a sign-in method: distribution.admin.password_hash (create it with `apds hash-password`) or distribution.admin.github")
 	}
 	if conf.Admin.GitHub.Enabled() && (conf.Admin.GitHub.ClientSecret == "" || len(conf.Admin.GitHub.AllowedUsers) == 0) {
 		return api.Lifecycle{}, fmt.Errorf("distribution.admin.github needs client_secret and a non-empty allowed_users list")
@@ -66,7 +71,7 @@ func NewLifecycle(service *distsvc.Service, uc *biz.Usecase, files *fileserver.F
 		signer = access.NewSignerFromKey(key)
 	}
 	admin := newAdminAuth(conf.Admin, conf.PublicBaseURL)
-	conf.Admin.Password = ""
+	conf.Admin.PasswordHash = ""
 	conf.Admin.GitHub.ClientSecret = ""
 	conf.SigningSecret = ""
 	app := &App{

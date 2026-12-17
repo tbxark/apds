@@ -18,6 +18,7 @@ import (
 	distributionv1 "github.com/tbxark/apds/api/distribution/v1"
 	biz "github.com/tbxark/apds/internal/biz/distribution"
 	"github.com/tbxark/apds/internal/config"
+	"github.com/tbxark/apds/internal/pkg/access"
 	"golang.org/x/time/rate"
 )
 
@@ -34,17 +35,17 @@ var originProtection http.CrossOriginProtection
 // that identity's sessions.
 type adminAuth struct {
 	username     [sha256.Size]byte
-	password     [sha256.Size]byte
-	passwordHash string // empty when password sign-in is disabled
+	bcryptHash   string
+	passwordHash string // session identity; empty when password sign-in is disabled
 	github       *githubAuth
 }
 
 func newAdminAuth(conf config.AdminConfig, publicBaseURL string) adminAuth {
 	auth := adminAuth{}
-	if conf.Password != "" {
-		fp := sha256.Sum256([]byte(conf.Username + "\x00" + conf.Password))
+	if conf.PasswordHash != "" {
+		fp := sha256.Sum256([]byte(conf.Username + "\x00" + conf.PasswordHash))
 		auth.username = sha256.Sum256([]byte(conf.Username))
-		auth.password = sha256.Sum256([]byte(conf.Password))
+		auth.bcryptHash = conf.PasswordHash
 		auth.passwordHash = hex.EncodeToString(fp[:])
 	}
 	if conf.GitHub.Enabled() {
@@ -117,8 +118,10 @@ func (a *App) login(ctx httpx.Context) error {
 	if err != nil || len(raw) > maxFormBytes || json.Unmarshal(raw, &body) != nil {
 		return distributionv1.TokenError_TOKEN_ERROR_INVALID_PARAMETER
 	}
-	username, password := sha256.Sum256([]byte(body.Username)), sha256.Sum256([]byte(body.Password))
-	if subtle.ConstantTimeCompare(username[:], a.admin.username[:])&subtle.ConstantTimeCompare(password[:], a.admin.password[:]) != 1 {
+	username := sha256.Sum256([]byte(body.Username))
+	userOK := subtle.ConstantTimeCompare(username[:], a.admin.username[:]) == 1
+	passwordOK := access.CheckAdminPassword(a.admin.bcryptHash, body.Password) // always run, so timing does not reveal the username
+	if !userOK || !passwordOK {
 		return distributionv1.TokenError_TOKEN_ERROR_UNAUTHORIZED
 	}
 	if err := a.startAdminSession(ctx, a.admin.passwordHash); err != nil {

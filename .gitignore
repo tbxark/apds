@@ -164,6 +164,7 @@ fabric.properties
 /api/
 /internal/pkg/database/ent/
 /config.json
+/config.deploy.json
 /.env
 /.env.*
 !/.env.example

@@ -54,7 +54,6 @@ func NewConfig(path string) (*Config, error) {
 	if err := json.Unmarshal(raw, config); err != nil {
 		return nil, fmt.Errorf("decode config: %w", err)
 	}
-	config.Distribution.Admin.Password = cmp.Or(os.Getenv("APDS_ADMIN_PASSWORD"), config.Distribution.Admin.Password)
 	config.Distribution.SigningSecret = cmp.Or(os.Getenv("APDS_SIGNING_SECRET"), config.Distribution.SigningSecret)
 	config.Log.Level = cmp.Or(config.Log.Level, "info")
 	if err := config.API.HTTP.Validate(); err != nil {

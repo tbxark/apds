@@ -17,7 +17,7 @@ npm --prefix web ci --include=dev
 make gen/dts
 ```
 
-`make install` installs the pinned generator tools, `make gen/all` generates the Go code, and `make gen/conf` writes a `config.json` if you do not have one. In `config.json`, set `distribution.admin.password` (8 to 128 characters) or pass `APDS_ADMIN_PASSWORD` to the server. The default username is `admin`.
+`make install` installs the pinned generator tools, `make gen/all` generates the Go code, and `make gen/conf` writes a `config.json` if you do not have one. In `config.json`, set `distribution.admin.password_hash` to the output of `go run ./cmd/apds hash-password`. The default username is `admin`.
 
 Start the Go server and Vite in separate terminals:
 
