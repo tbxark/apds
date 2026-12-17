@@ -2,6 +2,7 @@ package main
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -10,6 +11,8 @@ import (
 	"path/filepath"
 	"strings"
 	"time"
+
+	"github.com/spf13/cobra"
 )
 
 type buildResponse struct {
@@ -17,88 +20,95 @@ type buildResponse struct {
 	Build      json.RawMessage `json:"build"`
 }
 
-type uploadArgs struct {
-	filePath  string
-	notes     string
-	notesFile string
+const uploadLong = `Upload an .ipa or .apk to the APDS server and print its installation link.
+
+The upload uses the project upload token, so the build is published to the
+project that token belongs to. The server reads the platform and the app
+identifier from the package and rejects it if they do not match that project.
+The command asks the server for a one-time upload grant, sends the file, then
+finalizes the build. If any step fails, run the command again: every attempt
+requests a new grant.
+
+Server and token come from flags, environment variables or the config file;
+see 'apds --help' for the order. Release notes are optional and are shown with
+the build on the install page.
+
+On success the install URL is the only thing written to stdout (or, with
+--json, one JSON object: {"install_url": "...", "build": {...}}). Progress and
+errors go to stderr. Exit status is 0 on success, 1 on failure, 2 for bad
+arguments or settings, and 3 when the server refuses the token.`
+
+const uploadExample = `  apds upload build/App.ipa
+  apds upload --notes "Fix login crash" build/app.apk
+  apds upload --notes-file CHANGELOG.txt build/App.ipa
+
+  # Capture the link in a script, with settings from the environment
+  url=$(APDS_SERVER=https://apps.example.com APDS_TOKEN=$TOKEN apds upload build/App.ipa)
+
+  # Machine-readable result
+  apds upload --json build/App.ipa | jq -r .install_url`
+
+func newUploadCmd(g *globals) *cobra.Command {
+	var notes, notesFile string
+	cmd := &cobra.Command{
+		Use:     "upload <file>",
+		Short:   "Upload an .ipa or .apk and print its installation link",
+		Long:    uploadLong,
+		Example: uploadExample,
+		Args: func(cmd *cobra.Command, args []string) error {
+			switch {
+			case len(args) == 0:
+				return usageError(cmd, "missing <file>: pass the .ipa or .apk to upload")
+			case len(args) > 1:
+				return usageError(cmd, "expected one file, got %d: %s", len(args), strings.Join(args, " "))
+			}
+			return nil
+		},
+		RunE: func(cmd *cobra.Command, args []string) error {
+			if notes != "" && notesFile != "" {
+				return usageError(cmd, "use either --notes or --notes-file, not both")
+			}
+			return runUpload(cmd, *g, args[0], notes, notesFile)
+		},
+	}
+	flags := cmd.Flags()
+	flags.StringVarP(&notes, "notes", "n", "", "release notes shown with the build (mutually exclusive with --notes-file)")
+	flags.StringVar(&notesFile, "notes-file", "", "read release notes from this file (mutually exclusive with --notes)")
+	return cmd
 }
 
-func parseUploadArgs(args []string) (uploadArgs, error) {
-	var parsed uploadArgs
-	for i := 0; i < len(args); i++ {
-		arg := args[i]
-		switch {
-		case arg == "--notes" || arg == "-n":
-			if i+1 >= len(args) {
-				return parsed, fmt.Errorf("%s requires a value", arg)
-			}
-			i++
-			parsed.notes = args[i]
-		case strings.HasPrefix(arg, "--notes="):
-			parsed.notes = strings.TrimPrefix(arg, "--notes=")
-		case arg == "--notes-file":
-			if i+1 >= len(args) {
-				return parsed, fmt.Errorf("%s requires a value", arg)
-			}
-			i++
-			parsed.notesFile = args[i]
-		case strings.HasPrefix(arg, "--notes-file="):
-			parsed.notesFile = strings.TrimPrefix(arg, "--notes-file=")
-		case strings.HasPrefix(arg, "-"):
-			return parsed, fmt.Errorf("unknown flag %q", arg)
-		default:
-			if parsed.filePath != "" {
-				return parsed, fmt.Errorf("unexpected argument %q", arg)
-			}
-			parsed.filePath = arg
-		}
-	}
-	if parsed.filePath == "" {
-		return parsed, fmt.Errorf("usage: apds upload [--notes TEXT | --notes-file PATH] <file>")
-	}
-	if parsed.notes != "" && parsed.notesFile != "" {
-		return parsed, fmt.Errorf("use either --notes or --notes-file, not both")
-	}
-	return parsed, nil
-}
-
-func cmdUpload(cfg settings, args []string, stdout, stderr io.Writer) int {
-	parsed, err := parseUploadArgs(args)
-	if err != nil {
-		outln(stderr, err)
-		return exitUsage
-	}
-	notes := strings.TrimSpace(parsed.notes)
-	if parsed.notesFile != "" {
-		raw, err := os.ReadFile(parsed.notesFile)
+func runUpload(cmd *cobra.Command, g globals, path, notes, notesFile string) error {
+	stdout, stderr := cmd.OutOrStdout(), cmd.ErrOrStderr()
+	notes = strings.TrimSpace(notes)
+	if notesFile != "" {
+		raw, err := os.ReadFile(notesFile)
 		if err != nil {
-			outln(stderr, err)
-			return exitFail
+			return &cliError{code: exitFail, err: err}
 		}
 		notes = strings.TrimSpace(string(raw))
 	}
 
-	path := parsed.filePath
 	ext := strings.ToLower(filepath.Ext(path))
 	if ext != ".ipa" && ext != ".apk" {
-		outln(stderr, "file must be .ipa or .apk")
-		return exitUsage
+		return usageError(cmd, "file must be .ipa or .apk")
 	}
 	file, err := os.Open(path)
 	if err != nil {
-		outln(stderr, err)
-		return exitFail
+		return &cliError{code: exitFail, err: err}
 	}
 	defer func() { _ = file.Close() }()
 	info, err := file.Stat()
 	if err != nil {
-		outln(stderr, err)
-		return exitFail
+		return &cliError{code: exitFail, err: err}
 	}
 	if !info.Mode().IsRegular() || info.Size() == 0 {
-		outln(stderr, "file must be a non-empty regular file")
-		return exitUsage
+		return usageError(cmd, "file must be a non-empty regular file")
 	}
+	cfg, err := loadSettings(g)
+	if err != nil {
+		return usageError(cmd, "%s", err)
+	}
+
 	outln(stderr, "authorizing upload")
 	var created struct {
 		UploadID     string `json:"upload_id"`
@@ -110,16 +120,13 @@ func cmdUpload(cfg settings, args []string, stdout, stderr io.Writer) int {
 		"file_name": filepath.Base(path),
 	}, &created)
 	if err != nil {
-		outln(stderr, err)
-		return exitCode(err)
+		return failure(err)
 	}
 	if created.UploadID == "" || created.UploadMethod != http.MethodPut || validateServer(created.UploadURL) != nil {
-		outln(stderr, "server returned an invalid upload grant")
-		return exitFail
+		return &cliError{code: exitFail, err: errors.New("server returned an invalid upload grant")}
 	}
 	if created.MaxBytes > 0 && info.Size() > created.MaxBytes {
-		outf(stderr, "file is %d bytes, exceeding the %d-byte upload limit\n", info.Size(), created.MaxBytes)
-		return exitFail
+		return &cliError{code: exitFail, err: fmt.Errorf("file is %d bytes, exceeding the %d-byte upload limit", info.Size(), created.MaxBytes)}
 	}
 	reader := io.Reader(file)
 	var progress *progressReader
@@ -134,14 +141,11 @@ func cmdUpload(cfg settings, args []string, stdout, stderr io.Writer) int {
 		progress.Finish()
 	}
 	if err != nil {
-		outln(stderr, err)
-		outln(stderr, "re-running upload requests a new authorization")
-		return exitCode(err)
+		return retryable(err)
 	}
 	wantKey := "builds/" + created.UploadID + "/app" + ext
 	if key != wantKey {
-		outf(stderr, "uploaded key %q, want %q\n", key, wantKey)
-		return exitFail
+		return &cliError{code: exitFail, err: fmt.Errorf("uploaded key %q, want %q", key, wantKey)}
 	}
 	outln(stderr, "finalizing")
 	var finalizePayload any
@@ -150,19 +154,22 @@ func cmdUpload(cfg settings, args []string, stdout, stderr io.Writer) int {
 	}
 	var done buildResponse
 	if err := cfg.request(http.MethodPost, "/v1/builds/uploads/"+url.PathEscape(created.UploadID)+"/finalize", finalizePayload, &done); err != nil {
-		outln(stderr, err)
-		outln(stderr, "re-running upload requests a new authorization")
-		return exitCode(err)
+		return retryable(err)
 	}
 	if done.InstallURL == "" {
-		outln(stderr, "server did not return an installation link")
-		return exitFail
+		return &cliError{code: exitFail, err: errors.New("server did not return an installation link")}
 	}
 	if cfg.asJSON {
-		return writeJSON(stdout, stderr, done)
+		return writeJSON(stdout, done)
 	}
 	outln(stdout, done.InstallURL)
-	return exitOK
+	return nil
+}
+
+// retryable reports a failure after the upload grant was issued. The grant is
+// single-use, so a retry starts over with a new one.
+func retryable(err error) error {
+	return &cliError{code: exitCode(err), err: fmt.Errorf("%w\nre-running upload requests a new authorization", err)}
 }
 
 type progressReader struct {
@@ -227,12 +234,11 @@ func formatBytes(n int64) string {
 	}
 }
 
-func writeJSON(stdout, stderr io.Writer, value any) int {
+func writeJSON(stdout io.Writer, value any) error {
 	encoder := json.NewEncoder(stdout)
 	encoder.SetEscapeHTML(false)
 	if err := encoder.Encode(value); err != nil {
-		outln(stderr, err)
-		return exitFail
+		return &cliError{code: exitFail, err: err}
 	}
-	return exitOK
+	return nil
 }

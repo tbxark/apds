@@ -144,7 +144,7 @@ Every link follows the project's current download policy. A correct password unl
 
 ## CLI
 
-The `apds` CLI uploads builds from a terminal or a CI job.
+The `apds` CLI uploads builds from a terminal or a CI job. `apds --help`, `apds upload --help`, and `apds hash-password --help` document every flag, environment variable, output format, and exit status (0 success, 1 failure, 2 usage error, 3 credentials refused), so the CLI is self-describing for scripts and coding agents.
 
 ### Install
 
@@ -185,7 +185,7 @@ apds upload --notes "Fix login crash" path/to/App.ipa
 apds --json upload --notes-file CHANGELOG.txt path/to/App.apk
 ```
 
-Global flags such as `--server`, `--token-file`, `--config`, and `--json` go before the command. Use the token that belongs to the package's project. APDS checks the platform and the identifier parsed from the package before it publishes the build. Once the upload is confirmed, the CLI prints the installation link. With `--json` it prints the build as JSON, and on failure it exits with a non-zero status.
+The connection flags `--server`, `--token-file`, `--config`, and `--json` can go before or after the command. Use the token that belongs to the package's project. APDS checks the platform and the identifier parsed from the package before it publishes the build. Once the upload is confirmed, the CLI prints the installation link. With `--json` it prints the build as JSON, and on failure it exits with a non-zero status.
 
 ## Find an iPhone UDID
 

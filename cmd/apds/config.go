@@ -3,6 +3,7 @@ package main
 import (
 	"cmp"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/url"
 	"os"
@@ -26,39 +27,6 @@ type settings struct {
 type fileConfig struct {
 	Server string `json:"server"`
 	Token  string `json:"token"`
-}
-
-func parseGlobals(args []string) (globals, []string, error) {
-	var g globals
-	for i := 0; i < len(args); i++ {
-		arg := args[i]
-		switch {
-		case arg == "--json":
-			g.json = true
-		case arg == "--server" || arg == "--token-file" || arg == "--config":
-			if i+1 >= len(args) {
-				return g, nil, fmt.Errorf("%s requires a value", arg)
-			}
-			i++
-			switch arg {
-			case "--server":
-				g.server = args[i]
-			case "--token-file":
-				g.tokenFile = args[i]
-			case "--config":
-				g.config = args[i]
-			}
-		case strings.HasPrefix(arg, "--server="):
-			g.server = strings.TrimPrefix(arg, "--server=")
-		case strings.HasPrefix(arg, "--token-file="):
-			g.tokenFile = strings.TrimPrefix(arg, "--token-file=")
-		case strings.HasPrefix(arg, "--config="):
-			g.config = strings.TrimPrefix(arg, "--config=")
-		default:
-			return g, args[i:], nil
-		}
-	}
-	return g, nil, nil
 }
 
 func loadSettings(g globals) (settings, error) {
@@ -87,11 +55,14 @@ func loadSettings(g globals) (settings, error) {
 	default:
 		token = strings.TrimSpace(file.Token)
 	}
+	if server == "" {
+		return settings{}, fmt.Errorf("server is not set: pass --server, set APDS_SERVER, or add \"server\" to the config file (%s)", path)
+	}
 	if err := validateServer(server); err != nil {
 		return settings{}, err
 	}
 	if token == "" {
-		return settings{}, fmt.Errorf("token is empty")
+		return settings{}, errors.New("token is not set: pass --token-file, set APDS_TOKEN, or add \"token\" to the config file (" + path + ")")
 	}
 	return settings{server: strings.TrimRight(server, "/"), token: token, asJSON: g.json}, nil
 }
