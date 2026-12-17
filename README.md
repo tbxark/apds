@@ -130,6 +130,43 @@ Serve the console and its API on the same HTTPS origin. Forward every path to AP
 - Preserve APDS's `Cache-Control` headers.
 - Sign iOS builds for the devices that will install them.
 
+## Backup and upgrade
+
+APDS keeps everything in two places: the SQLite database (`distribution.database.path`: projects, builds, upload tokens, sessions and, unless you set `distribution.signing_secret`, the key that signs download links) and the package store (`distribution.storage.root_dir`: packages and icons). Back up both together, and keep `config.json` yourself; it is not part of the backup.
+
+### Back up
+
+`server backup` copies both into a new directory. The server can keep running: the database is read through a consistent snapshot, so no downtime is needed.
+
+```sh
+server backup --config config.json --to var/backups/2026-01-31
+# Docker:  docker compose exec apds /main backup --config /config/config.json --to /app/var/backups/2026-01-31
+# systemd: cd ~/apds && ./server backup --config config.json --to var/backups/2026-01-31
+```
+
+The backup directory holds `apds.db`, `uploads/` and `apds-backup.json`. It is private to the user that ran the command, because the database contains password hashes and webhook secrets. Treat it like `config.json`, and copy it off the host: a backup on the same disk does not survive the disk.
+
+- The snapshot is taken first and the packages are copied after it, then every file that a published build needs is checked. If one is missing (for example a build was deleted while the copy ran) the command exits with status 1 and names it: run it again.
+- Run it again into the same directory to refresh that backup. Packages never change once stored, so only new ones are copied. Packages of builds you have deleted since stay in the directory; use a new directory when you want a clean copy.
+- Choose a directory outside `storage.root_dir`. `server backup` refuses a non-empty directory that is not an earlier backup.
+
+### Restore
+
+1. Stop the server.
+2. Move the current `apds.db`, `apds.db-wal` and `apds.db-shm` (if present) and the `uploads` directory aside. A stale `-wal` file next to a restored database corrupts it, so none of them may remain at the old path.
+3. Copy `apds.db` from the backup to `distribution.database.path` and `uploads/` to `distribution.storage.root_dir`. In Docker these are under `./var`, owned by user 65532.
+4. Start the server and open an install link to check it.
+
+Sessions, upload tokens and project passwords come back with the database. Download links and unlock cookies issued before the backup keep working only if the signing key is the same: it is in the database unless `signing_secret` is set, in which case keep that value.
+
+### Upgrade
+
+1. Take a backup.
+2. Deploy the new version: `docker compose up --build -d`, `make deploy`, or replace the binaries.
+3. On start the server updates the database schema in place when `distribution.database.auto_migrate` is on (the default). It adds tables, columns and indexes and does not drop anything.
+
+`make deploy` rolls the binaries and `config.json` back when the health check fails, but not the database. To go back to an older version after a new one has started, restore the backup from step 1 together with the older binaries. Do not point an older server at a database a newer one has migrated.
+
 ## Projects and access
 
 Create a project with a platform and an app identifier: the Android package name or the iOS bundle identifier of the built app. Each platform and identifier pair is unique. Choose public downloads, or set a project password, before you issue upload tokens or upload a build.

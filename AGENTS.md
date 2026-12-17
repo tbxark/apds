@@ -16,7 +16,7 @@ Run `make fmt` for Go and protobuf formatting. Use Go's standard tab indentation
 
 ## Testing
 
-Use Go's standard `testing` package and name tests `TestBehavior` in `*_test.go` files. Use `t.TempDir()` for test files and `httptest` for HTTP handlers. Run `make test` for the full Go suite or `go test ./cmd/apds` for the CLI flow.
+Use Go's standard `testing` package and name tests `TestBehavior` in `*_test.go` files. Use `t.TempDir()` for test files and `httptest` for HTTP handlers. Run `make test` for the full Go suite or `go test ./cmd/apds` for the CLI flow. `server backup` is covered by `internal/backup`, `cmd/server` and a restore round trip in `cmd/apds`.
 
 ## Commits and Pull Requests
 
