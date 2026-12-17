@@ -137,8 +137,11 @@ func validateIconKey(v string) error {
 	return nil
 }
 
+// ValidSlug reports whether s is an acceptable project short-link slug.
+func ValidSlug(s string) bool { return slugPattern.MatchString(s) }
+
 func validateSlug(v string) error {
-	if !slugPattern.MatchString(v) {
+	if !ValidSlug(v) {
 		return errors.New("must be 1-64 lowercase letters, digits, or hyphens")
 	}
 	return nil

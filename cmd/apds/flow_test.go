@@ -73,7 +73,7 @@ func TestProjectUploadPermissions(t *testing.T) {
 	id, token := issueToken(t, admin, base, project, "release")
 	_, otherToken := issueToken(t, admin, base, project, "developer")
 	bearer := map[string]string{"Authorization": "Bearer " + token}
-	for _, path := range []string{"/v1/projects", "/v1/system/settings", "/v1/projects/" + project + "/tokens", "/v1/projects/" + project + "/builds", "/v1/bundles/com.example.demo/ios/latest"} {
+	for _, path := range []string{"/v1/projects", "/v1/system/settings", "/v1/projects/" + project + "/tokens", "/v1/projects/" + project + "/builds"} {
 		request(t, anonymous, "GET", base+path, "", 403, bearer)
 	}
 	request(t, anonymous, "DELETE", base+"/v1/tokens/"+id, "", 403, bearer)

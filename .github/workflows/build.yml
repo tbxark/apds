@@ -28,10 +28,15 @@ jobs:
       # A mismatch means generator output changed without a baseline update.
       - name: Check generated code baseline
         run: make codegen-check
-      # Generation must not leave go.mod/go.sum behind: a diff means the
-      # template's declarations no longer cover what its generators emit.
-      - name: Check generated dependencies
-        run: git diff --exit-code -- go.mod go.sum
+      # Generation and formatting must leave the tree as committed: a diff means
+      # unformatted code, a stale wire_gen.go, or dependencies out of step with
+      # what the generators emit.
+      - name: Check the tree is unchanged
+        run: git diff --exit-code
+      # Regenerates api/** with the pinned plugins and checks the output is
+      # reproducible and matches the baseline.
+      - name: Verify codegen is reproducible
+        run: ./scripts/verify-codegen.sh
       - name: Lint
         run: make lint
       - uses: actions/setup-node@v6

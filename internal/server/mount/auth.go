@@ -83,7 +83,7 @@ func credentialRateLimit() httpx.Middleware {
 }
 
 func (a *App) mountAdmin(root httpx.Router) {
-	limit := credentialRateLimit()
+	limit := a.limit
 	root.GET("/auth/providers", a.providers)
 	root.POST("/auth/login", limit(a.login))
 	if a.admin.github != nil {
@@ -228,7 +228,7 @@ func (a *App) apiActor(ctx httpx.Context) (biz.UploadActor, error) {
 		return biz.UploadActor{}, distributionv1.TokenError_TOKEN_ERROR_UNAUTHORIZED
 	}
 	row, err := a.uc.Authenticate(ctx.Context(), secret)
-	if errors.Is(err, biz.ErrInvalidParameter) {
+	if errors.Is(err, biz.ErrUnauthorized) {
 		return biz.UploadActor{}, distributionv1.TokenError_TOKEN_ERROR_UNAUTHORIZED
 	}
 	if err != nil {

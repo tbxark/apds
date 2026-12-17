@@ -20,12 +20,6 @@ const (
 	DefaultIdleTimeout = 120 * time.Second
 	// DefaultMaxBodyBytes caps a request body on servers that take JSON only.
 	DefaultMaxBodyBytes int64 = 4 << 20
-
-	// DefaultUploadReadTimeout and DefaultUploadMaxBodyBytes replace the
-	// defaults above on servers that also accept file uploads; see
-	// Options.WithUploadDefaults.
-	DefaultUploadReadTimeout        = 5 * time.Minute
-	DefaultUploadMaxBodyBytes int64 = 64 << 20
 )
 
 // Options tunes the *http.Server and engine NewServer builds. It is meant to
@@ -66,19 +60,6 @@ func (o Options) Validate() error {
 		return fmt.Errorf("trusted_proxies: %w", err)
 	}
 	return nil
-}
-
-// WithUploadDefaults returns o with the upload defaults filled in for the
-// limits left at 0, for a server whose routes include file uploads: the body
-// cap applies to the whole server, uploads included.
-func (o Options) WithUploadDefaults() Options {
-	if o.ReadTimeoutSeconds == 0 {
-		o.ReadTimeoutSeconds = int(DefaultUploadReadTimeout / time.Second)
-	}
-	if o.MaxBodyBytes == 0 {
-		o.MaxBodyBytes = DefaultUploadMaxBodyBytes
-	}
-	return o
 }
 
 func (o Options) readTimeout() time.Duration {

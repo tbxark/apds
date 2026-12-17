@@ -13,21 +13,23 @@ interface ToastItem {
   message: string
 }
 
+// Returns true when the browser announced the message itself, so the live region must stay silent.
 function announce(message: string) {
   const doc = document as Document & { ariaNotify?: (text: string, opts?: { priority?: string }) => void }
-  if (typeof doc.ariaNotify === 'function') {
-    try {
-      doc.ariaNotify(message, { priority: 'normal' })
-    } catch {
-      // Fallback to live region below.
-    }
+  if (typeof doc.ariaNotify !== 'function') return false
+  try {
+    doc.ariaNotify(message, { priority: 'normal' })
+    return true
+  } catch {
+    return false
   }
 }
 
 export function ToastProvider({ children }: { children: ReactNode }) {
   const { t } = useTranslation()
   const [items, setItems] = useState<ToastItem[]>([])
-  const [liveMessage, setLiveMessage] = useState('')
+  // The counter changes the live region's key, so an identical message is announced again.
+  const [live, setLive] = useState({ id: 0, message: '' })
   const nextID = useRef(1)
   const containerRef = useRef<HTMLDivElement>(null)
   const paused = useRef(false)
@@ -45,8 +47,7 @@ export function ToastProvider({ children }: { children: ReactNode }) {
   const notify = useCallback((message: string, tone: ToastTone = 'success') => {
     const id = nextID.current++
     setItems(prev => [...prev.slice(-3), { id, tone, message }])
-    setLiveMessage(message)
-    announce(message)
+    if (!announce(message)) setLive(prev => ({ id: prev.id + 1, message }))
 
     function schedule(delay: number) {
       const existing = timers.current.get(id)
@@ -92,7 +93,9 @@ export function ToastProvider({ children }: { children: ReactNode }) {
     <ToastContext.Provider value={value}>
       {children}
       <p className="sr-only">{t('toast.srHeading')}</p>
-      <div className="sr-only" aria-live="polite" aria-atomic="true">{liveMessage}</div>
+      <div className="sr-only" aria-live="polite" aria-atomic="true">
+        <span key={live.id}>{live.message}</span>
+      </div>
       <div
         ref={containerRef}
         {...({ popover: 'manual' } as Record<string, string>)}

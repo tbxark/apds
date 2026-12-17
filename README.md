@@ -49,6 +49,10 @@ The server reads a JSON config file. [`config.example.json`](config.example.json
 | `distribution.fileserver.put_base` | Upload URL reachable from the console and the CLI. |
 | `distribution.database.path`, `distribution.storage.root_dir` | SQLite database and package storage. They default to `./var/apds.db` and `./var/uploads`. |
 | `distribution.upload.max_bytes` | Upload size limit. The default is 512 MiB. |
+| `api.http.read_timeout_seconds` | Read timeout for ordinary requests; 0 uses 30 seconds. Uploads are not bound by it and only fail after 60 seconds without receiving data. |
+| `api.http.trusted_proxies` | IPs or CIDRs of the reverse proxies whose `X-Forwarded-For` APDS trusts. Set it when running behind a proxy; otherwise every client shares the proxy's address and its login rate limit. |
+
+Unknown keys in `config.json` are rejected at startup.
 
 Administrator sessions and the signing key are stored in SQLite, so they survive restarts. To override the signing secret, set `distribution.signing_secret` or `APDS_SIGNING_SECRET`.
 
@@ -96,7 +100,7 @@ cd apds
 docker compose up --build -d
 ```
 
-Set `api.http.address` to `0.0.0.0:8899` in the `config.json` you mount: the `127.0.0.1` default in `config.example.json` is not reachable through the published port. The container listens on port 8899, published on the host's loopback only so a [reverse proxy](#reverse-proxy) can terminate HTTPS in front of it, and keeps its database and packages in `./var`. Keep that directory on a persistent volume, and run one server instance per database and storage directory.
+Set `api.http.address` to `0.0.0.0:8899` in the `config.json` you mount: the `127.0.0.1` default in `config.example.json` is not reachable through the published port. Through the published port the proxy's address is the Docker bridge gateway, not `127.0.0.1`, so set `api.http.trusted_proxies` to that network's CIDR (see `docker network inspect apds_default`). The container listens on port 8899, published on the host's loopback only so a [reverse proxy](#reverse-proxy) can terminate HTTPS in front of it, and keeps its database and packages in `./var`. The container runs as the non-root user 65532, so create the directory with that owner first: `mkdir -p var && sudo chown 65532:65532 var`. Keep it on a persistent volume, and run one server instance per database and storage directory. Compose health-checks the server with `apds health`.
 
 ### systemd over SSH
 
@@ -114,18 +118,16 @@ To deploy to a Linux host as a systemd user service:
 
 ### Build from source
 
-`make build` produces a server with the console embedded and a separate CLI binary in `build/`.
+`make build` produces a server with the console embedded and a separate CLI binary in `build/<os>_<arch>/`.
 
 ### Reverse proxy
 
-Serve the console and its API on the same HTTPS origin. Forward `/auth`, `/v1`, `/get`, `/p`, `/udid`, `/icons`, `/files`, and `/uploads` to APDS.
+Serve the console and its API on the same HTTPS origin. Forward every path to APDS: the console (`/`, `/assets`) and the API and install routes (`/auth`, `/v1`, `/get`, `/p`, `/udid`, `/icons`, `/files`, `/uploads`, `/healthz`).
 
 - Allow request bodies up to the configured upload limit.
-- Omit query strings on `/get`, `/p`, `/icons`, and `/files` in your access logs.
+- Omit query strings on `/get`, `/p`, `/icons`, `/files`, and `/auth/github/callback` in your access logs. APDS's own access log never records query strings.
 - Preserve APDS's `Cache-Control` headers.
 - Sign iOS builds for the devices that will install them.
-
-If you upgrade from a development database that predates projects, point `distribution.database.path` and `distribution.storage.root_dir` at new locations. The project-based model starts with a fresh database.
 
 ## Projects and access
 
@@ -137,6 +139,8 @@ From the project page, administrators can:
 - view, search, edit notes on, and delete builds, one at a time or in batches;
 - configure project metadata, the short link (`/p/<slug>`), build retention limits, download access, and publish webhooks;
 - issue and revoke upload tokens. Each token belongs to one project, and its secret is shown once.
+
+A project's publish webhook may point at any address, internal ones included. The server sends the request itself and the "test" button shows the start of the response, so only give console access to administrators you trust.
 
 Every version has its own installation link (`/get/<upload_id>`). Each project also has a stable latest-version link (`/p/<slug>`) with a collapsible version history. Extracted app icons are served at `/icons/<upload_id>` under the same access rules.
 
@@ -166,7 +170,7 @@ You need the server URL and a project upload token, which an administrator issue
 | 2 | `APDS_SERVER` | `APDS_TOKEN` |
 | 3 | `server` in the config file | `token` in the config file |
 
-The config file is `~/.config/apds/config.json`, or `$XDG_CONFIG_HOME/apds/config.json`. Use `--config PATH` or `APDS_CONFIG` to point elsewhere.
+The config file is `~/.config/apds/config.json`, or `$XDG_CONFIG_HOME/apds/config.json`. Use `--config PATH` or `APDS_CONFIG` to point elsewhere; a path you name must exist.
 
 ```json
 {

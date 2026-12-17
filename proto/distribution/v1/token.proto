@@ -30,11 +30,11 @@ service TokenService {
 }
 
 message CreateTokenRequest {
-  string project_id = 3 [
+  string project_id = 1 [
     (sphere.binding.location) = BINDING_LOCATION_URI,
     (buf.validate.field).string = {pattern: "^[1-9][0-9]{0,18}$"}
   ];
-  string name = 1 [(buf.validate.field).string = {
+  string name = 2 [(buf.validate.field).string = {
     min_len: 1
     max_len: 64
     pattern: "^[A-Za-z0-9._-]+$"
@@ -50,15 +50,15 @@ message CreateTokenResponse {
 message ListTokensRequest {
   option (sphere.binding.default_location) = BINDING_LOCATION_QUERY;
 
-  string project_id = 3 [
+  string project_id = 1 [
     (sphere.binding.location) = BINDING_LOCATION_URI,
     (buf.validate.field).string = {pattern: "^[1-9][0-9]{0,18}$"}
   ];
 
   // 从 0 开始的页码。
-  int64 page = 1 [(buf.validate.field).int64 = {gte: 0}];
+  int64 page = 2 [(buf.validate.field).int64 = {gte: 0}];
   // 每页条数；0 表示取默认值 20。
-  int64 page_size = 2 [(buf.validate.field).int64 = {
+  int64 page_size = 3 [(buf.validate.field).int64 = {
     gte: 0
     lte: 100
   }];

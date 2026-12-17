@@ -190,7 +190,7 @@ function Console({ client, signOut }: { client: Api<never>; signOut: () => Promi
   const current = projects?.find(project => project.id === match?.[1])
   const [filters, setFilters] = useState<ProjectFilters>({ query: '', platform: '', sort: 'updated' })
   const [projectError, setProjectError] = useState('')
-  const [sessionError, setSessionError] = useState('')
+  const [signOutError, setSignOutError] = useState('')
   const [revision, reload] = useState(0)
   const [leaving, setLeaving] = useState(false)
   const { resolved, toggle } = useColorScheme()
@@ -224,11 +224,11 @@ function Console({ client, signOut }: { client: Api<never>; signOut: () => Promi
 
   async function logout() {
     setLeaving(true)
-    setSessionError('')
+    setSignOutError('')
     try {
       await signOut()
     } catch (err) {
-      setSessionError(errorMessage(err))
+      setSignOutError(errorMessage(err))
       setLeaving(false)
     }
   }
@@ -278,7 +278,7 @@ function Console({ client, signOut }: { client: Api<never>; signOut: () => Promi
         </div>
       </header>
       <main className="mx-auto w-full max-w-7xl flex-1 px-4 pt-5 pb-12 sm:px-6 sm:pt-7 lg:px-10">
-        {sessionError ? <div className="mb-4"><ErrorAlert message={sessionError} /></div> : null}
+        {signOutError ? <div className="mb-4"><ErrorAlert message={signOutError} /></div> : null}
         {!isSettings && projects && projectError ? (
           <div className="mb-4"><ErrorAlert message={projectError} retry={refreshAll} /></div>
         ) : null}
@@ -322,7 +322,6 @@ function Console({ client, signOut }: { client: Api<never>; signOut: () => Promi
               onRefresh={refreshAll}
               onCreated={created => {
                 setProjects(previous => [...(previous || []), created])
-                refreshAll()
                 window.location.hash = `#projects/${created.id}`
               }}
             />

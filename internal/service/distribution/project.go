@@ -189,7 +189,7 @@ func projectID(value string) (int64, error) {
 }
 
 func (s *Service) toProject(row *ent.Project, summary distribution.ProjectSummary, tokenNames map[int64]string) *distributionv1.Project {
-	slug := distribution.ProjectSlug(row)
+	slug := row.Slug
 	latestView, latestURL := s.toBuild(summary.LatestBuild, tokenNames)
 	return &distributionv1.Project{
 		Id:                      strconv.FormatInt(row.ID, 10),

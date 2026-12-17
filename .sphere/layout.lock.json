@@ -1,8 +1,0 @@
-{
-  "schema_version": 1,
-  "name": "simple",
-  "repository": "https://github.com/go-sphere/sphere-simple-layout.git",
-  "ref": "master",
-  "upstream_module": "github.com/go-sphere/sphere-simple-layout",
-  "base_revision": "f2b7d8a6e9928a0d6757593deed5d48a1d51587d"
-}

@@ -94,9 +94,7 @@ func (u *Usecase) Sweep(ctx context.Context) SweepResult {
 }
 
 func (u *Usecase) sweepBuild(ctx context.Context, candidate *ent.Build, cutoff int64) (bool, error) {
-	lock := u.store.lock(candidate.UploadID)
-	lock.Lock()
-	defer lock.Unlock()
+	defer u.store.lock(candidate.UploadID)()
 
 	row, err := u.db.Build.Query().
 		Where(build.IDEQ(candidate.ID), build.StatusEQ(build.StatusPending), build.CreatedAtLT(cutoff)).
@@ -114,9 +112,7 @@ func (u *Usecase) sweepBuild(ctx context.Context, candidate *ent.Build, cutoff i
 }
 
 func (u *Usecase) sweepStagedUpload(ctx context.Context, candidate *ent.StagedUpload, cutoff int64) (bool, error) {
-	lock := u.store.lock(candidate.UploadID)
-	lock.Lock()
-	defer lock.Unlock()
+	defer u.store.lock(candidate.UploadID)()
 
 	row, err := u.db.StagedUpload.Query().
 		Where(stagedupload.IDEQ(candidate.ID), stagedupload.CreatedAtLT(cutoff)).

@@ -49,6 +49,19 @@ func TestUsageErrorsPointToHelp(t *testing.T) {
 	}
 }
 
+func TestNamedConfigFileMustExist(t *testing.T) {
+	t.Setenv("APDS_CONFIG", "")
+	var stderr bytes.Buffer
+	file := t.TempDir() + "/App.ipa"
+	if err := writeFile(file); err != nil {
+		t.Fatal(err)
+	}
+	missing := t.TempDir() + "/config.json"
+	if code := run([]string{"--config", missing, "upload", file}, &bytes.Buffer{}, &stderr); code == 0 || !strings.Contains(stderr.String(), "config:") {
+		t.Errorf("exit = %d, stderr %q; want a config error for a missing named file", code, stderr.String())
+	}
+}
+
 func TestMissingSettingsNameTheirSources(t *testing.T) {
 	t.Setenv("APDS_SERVER", "")
 	t.Setenv("APDS_TOKEN", "")
@@ -57,10 +70,10 @@ func TestMissingSettingsNameTheirSources(t *testing.T) {
 	if err := writeFile(file); err != nil {
 		t.Fatal(err)
 	}
-	cfg := t.TempDir() + "/config.json"
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir()) // no default config file
 	for args, want := range map[string]string{
-		"--config " + cfg + " upload " + file:                             "APDS_SERVER",
-		"--config " + cfg + " --server http://127.0.0.1:1 upload " + file: "APDS_TOKEN",
+		"upload " + file: "APDS_SERVER",
+		"--server http://127.0.0.1:1 upload " + file: "APDS_TOKEN",
 	} {
 		var stderr bytes.Buffer
 		if code := run(strings.Fields(args), &bytes.Buffer{}, &stderr); code != exitUsage || !strings.Contains(stderr.String(), want) {

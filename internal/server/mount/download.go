@@ -30,10 +30,10 @@ func (a *App) mountDownloads(engine httpx.Engine, root httpx.Router) {
 	files.Use(a.authorizeFile)
 	a.files.RegisterFileDownloader(files)
 	root.GET("/get/:upload_id", a.installPage)
-	root.POST("/get/:upload_id", credentialRateLimit()(a.unlockProject))
+	root.POST("/get/:upload_id", a.limit(a.unlockProject))
 	root.GET("/get/:upload_id/app.plist", a.installPlist)
 	root.GET("/p/:slug", a.projectInstallPage)
-	root.POST("/p/:slug", credentialRateLimit()(a.unlockProjectBySlug))
+	root.POST("/p/:slug", a.limit(a.unlockProjectBySlug))
 	root.GET("/icons/:upload_id", a.serveIcon)
 }
 
@@ -59,7 +59,7 @@ func (a *App) installPage(ctx httpx.Context) error {
 		ManifestURL: manifestURL,
 		PackageURL:  a.packageURL(row, grant),
 		IconURL:     a.iconURL(row, grant),
-		ProjectURL:  a.uc.ProjectURL(biz.ProjectSlug(p)),
+		ProjectURL:  a.uc.ProjectURL(p.Slug),
 		Lang:        lang,
 	})
 	if err != nil {
@@ -100,7 +100,7 @@ func (a *App) projectInstallPage(ctx httpx.Context) error {
 	if p.PasswordHash != "" {
 		grant = a.grants.Issue("download", latest.UploadID, p.AccessVersion, earliest(unlockExpires, now.Add(downloadGrantLifetime)))
 	}
-	shareURL := a.uc.ProjectURL(biz.ProjectSlug(p))
+	shareURL := a.uc.ProjectURL(p.Slug)
 	manifestURL := a.uc.InstallURL(latest) + "/app.plist"
 	if grant != "" {
 		manifestURL += "?" + url.Values{downloadGrantParam: {grant}}.Encode()
@@ -157,7 +157,7 @@ func (a *App) unlockProjectBySlug(ctx httpx.Context) error {
 	if err != nil {
 		return installError(ctx, err)
 	}
-	return a.handleUnlockSubmit(ctx, p, "/p/"+biz.ProjectSlug(p))
+	return a.handleUnlockSubmit(ctx, p, "/p/"+p.Slug)
 }
 
 func (a *App) handleUnlockSubmit(ctx httpx.Context, p *ent.Project, redirectTo string) error {
@@ -254,13 +254,15 @@ func (a *App) authorizeFile(next httpx.Handler) httpx.Handler {
 		if !a.canDownload(row, p, ctx.Query(downloadGrantParam)) {
 			return ctx.Text(http.StatusForbidden, "Open the installation page to unlock this download.")
 		}
+		if err := next(ctx); err != nil {
+			return err
+		}
 		if ctx.Method() == http.MethodGet {
-			rng := ctx.Header("Range")
-			if rng == "" || strings.HasPrefix(rng, "bytes=0-") {
+			if rng := ctx.Header("Range"); rng == "" || strings.HasPrefix(rng, "bytes=0-") {
 				a.uc.IncrementDownloadCount(ctx.Context(), row.ID)
 			}
 		}
-		return next(ctx)
+		return nil
 	}
 }
 

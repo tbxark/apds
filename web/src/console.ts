@@ -1,7 +1,9 @@
 import i18n, { t } from 'i18next'
 import { useEffect, useState } from 'react'
 import { Distributionv1Platform } from './api/swagger/Api'
-import type { Distributionv1Project, FileserverUploadResult, HttpzErrorResponse } from './api/swagger/Api'
+import type {
+  Api, Distributionv1Build, Distributionv1Project, Distributionv1UploadProject, FileserverUploadResult, HttpzErrorResponse,
+} from './api/swagger/Api'
 
 export type Project = Distributionv1Project & { id: string }
 
@@ -10,6 +12,13 @@ export const platforms = {
   android: Distributionv1Platform.PlatformPLATFORMANDROID,
 }
 export const pageSize = 20
+
+// Bounds mirror the validation rules in proto/distribution/v1/*.proto.
+// keep_latest is 1..1000 and max_builds is 0..1000, so one ceiling serves both.
+export const maxKeepLatest = 1000
+export const passwordMaxLength = 128
+// The proto has no minimum; 8 is the console's own policy for download passwords.
+export const passwordMinLength = 8
 
 export function platformName(platform?: Distributionv1Platform) {
   return platform === platforms.ios ? 'iOS' : 'Android'
@@ -56,11 +65,7 @@ export function uploadTarget(value: string) {
     throw new Error(t('upload.invalidTarget'))
   }
   const useProxy = url.origin === __APDS_DEV_PROXY_ORIGIN__ && match[1] === ''
-  return {
-    key: match[2],
-    baseUrl: `${useProxy ? window.location.origin : url.origin}${match[1]}`,
-    url: `${useProxy ? window.location.origin : url.origin}${match[1]}/uploads/${match[2]}`,
-  }
+  return { url: `${useProxy ? window.location.origin : url.origin}${match[1]}/uploads/${match[2]}` }
 }
 
 export interface UploadProgress {
@@ -92,7 +97,6 @@ export function uploadFileWithProgress(
     signal?.addEventListener('abort', handleAbort, { once: true })
 
     xhr.open('PUT', targetUrl, true)
-    xhr.withCredentials = false
     xhr.setRequestHeader('Content-Type', 'application/octet-stream')
 
     xhr.upload.onprogress = event => {
@@ -135,6 +139,56 @@ export function uploadFileWithProgress(
 
     xhr.send(file)
   })
+}
+
+export interface PublishedResult {
+  installUrl: string
+  build?: Distributionv1Build
+  project?: Distributionv1UploadProject
+  projectCreated?: boolean
+}
+
+// Storage layout of a staged package, as issued by internal/biz/distribution (createStagedUpload).
+function stagedKey(uploadId: string, fileName: string) {
+  const ext = fileName.toLowerCase().endsWith('.ipa') ? '.ipa' : '.apk'
+  return `builds/${uploadId}/app${ext}`
+}
+
+// Requests an upload grant, checks the size limit, PUTs the package and confirms the stored key.
+// Returns the staged upload id. After `onGranted` fires the caller owns cleanup of the staged upload.
+export async function stageUpload(
+  client: Api<never>,
+  file: File,
+  options: {
+    projectId?: string
+    signal?: AbortSignal
+    onGranted?: (uploadId: string) => void
+    onStatus: (stage: string, progress?: UploadProgress) => void
+  },
+) {
+  const { projectId, signal, onGranted, onStatus } = options
+  onStatus(t('upload.stage.grant'))
+  const grant = (await client.v1.buildsUploadsCreate(
+    { file_name: file.name, project_id: projectId },
+    { signal },
+  )).data.data
+  if (!grant?.upload_url || !grant.upload_id || grant.upload_method !== 'PUT') {
+    throw new Error(t('upload.noGrant'))
+  }
+  const uploadId = grant.upload_id
+  onGranted?.(uploadId)
+  if (grant.max_bytes && file.size > grant.max_bytes) {
+    throw new Error(t('upload.tooLarge', { size: fileSize(grant.max_bytes) }))
+  }
+
+  const target = uploadTarget(grant.upload_url)
+  const stage = t('upload.stage.uploading')
+  onStatus(stage, { loaded: 0, total: file.size, percent: 0, bytesPerSecond: 0 })
+  const sent = await uploadFileWithProgress(target.url, file, progress => onStatus(stage, progress), signal)
+  if (sent.key !== stagedKey(uploadId, file.name)) {
+    throw new Error(t('upload.notConfirmed'))
+  }
+  return uploadId
 }
 
 export function fileSize(bytes: number) {
@@ -193,7 +247,6 @@ export const projectTabs = [
 
 export type ProjectTab = (typeof projectTabs)[number]['id']
 export function projectTab(path?: string): ProjectTab {
-  if (path === 'access') return 'settings'
   return projectTabs.find(tab => tab.id === path)?.id ?? 'builds'
 }
 

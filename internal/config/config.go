@@ -1,6 +1,7 @@
 package config
 
 import (
+	"bytes"
 	"cmp"
 	"encoding/json"
 	"fmt"
@@ -23,7 +24,7 @@ func NewEmptyConfig() *Config {
 	return &Config{
 		Log: zapx.Config{
 			File: zapx.FileConfig{
-				FileName:   "./var/log/sphere.log",
+				FileName:   "./var/log/apds.log",
 				MaxSize:    10,
 				MaxBackups: 10,
 				MaxAge:     10,
@@ -35,8 +36,7 @@ func NewEmptyConfig() *Config {
 			HTTP: api.HTTPConfig{
 				Address: "0.0.0.0:8899",
 				Options: httpsrv.Options{
-					MaxBodyBytes:       defaultMaxUploadBytes,
-					ReadTimeoutSeconds: defaultReadTimeout,
+					MaxBodyBytes: defaultMaxUploadBytes,
 				},
 			},
 		},
@@ -51,7 +51,9 @@ func NewConfig(path string) (*Config, error) {
 	}
 	config := NewEmptyConfig()
 	config.API.HTTP.MaxBodyBytes = 0
-	if err := json.Unmarshal(raw, config); err != nil {
+	decoder := json.NewDecoder(bytes.NewReader(raw))
+	decoder.DisallowUnknownFields()
+	if err := decoder.Decode(config); err != nil {
 		return nil, fmt.Errorf("decode config: %w", err)
 	}
 	config.Distribution.SigningSecret = cmp.Or(os.Getenv("APDS_SIGNING_SECRET"), config.Distribution.SigningSecret)
@@ -60,7 +62,6 @@ func NewConfig(path string) (*Config, error) {
 		return nil, fmt.Errorf("api http: %w", err)
 	}
 	config.API.HTTP.MaxBodyBytes = cmp.Or(config.API.HTTP.MaxBodyBytes, config.Distribution.Upload.MaxBytes)
-	config.API.HTTP.ReadTimeoutSeconds = cmp.Or(config.API.HTTP.ReadTimeoutSeconds, defaultReadTimeout)
 	if err := config.Distribution.validate(config.API.HTTP.Options); err != nil {
 		return nil, fmt.Errorf("distribution: %w", err)
 	}

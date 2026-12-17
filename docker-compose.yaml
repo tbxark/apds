@@ -12,14 +12,22 @@ services:
     ports:
       - "127.0.0.1:8899:8899"
     # The ./var paths in config.json (database, uploads, logs) resolve against
-    # working_dir; mount it so data survives container rebuilds. Run a single
-    # instance per ./var directory.
+    # working_dir; mount it so data survives container rebuilds. The container
+    # runs as uid 65532, so the host directory must be owned by it:
+    #   mkdir -p var && sudo chown 65532:65532 var
+    # Run a single instance per ./var directory.
     working_dir: /app
     volumes:
       # api.http.address must be 0.0.0.0:8899 in this config: the example's
       # 127.0.0.1 is unreachable through the published port.
       - ./config.json:/config/config.json:ro
       - ./var:/app/var
+    healthcheck:
+      test: ["CMD", "/apds", "health", "--server", "http://127.0.0.1:8899"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 20s
     restart: unless-stopped
     logging:
       driver: json-file

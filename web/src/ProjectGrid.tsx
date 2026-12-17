@@ -18,7 +18,8 @@ import { Textarea } from '@/components/ui/textarea'
 import { cn } from '@/lib/utils'
 import type { Api, Distributionv1GetSystemOverviewResponse } from './api/swagger/Api'
 import {
-  errorMessage, fileSize, formatRelative, formatVersion, platformName, platforms, validatePackageFile,
+  errorMessage, fileSize, formatRelative, formatVersion, intlLocale, maxKeepLatest, passwordMaxLength, passwordMinLength,
+  platformName, platforms, validatePackageFile,
 } from './console'
 import type { Project, ProjectFilters, ProjectSort } from './console'
 import { useToast } from './toast-context'
@@ -142,7 +143,7 @@ export default function ProjectGrid({
         const bTime = b.latest_build?.created_at?.seconds ?? b.updated_at?.seconds ?? 0
         if (bTime !== aTime) return bTime - aTime
       }
-      return (a.name ?? '').localeCompare(b.name ?? '', 'zh-CN')
+      return (a.name ?? '').localeCompare(b.name ?? '', intlLocale())
     })
   }, [projects, platform, search, sort])
 
@@ -406,7 +407,7 @@ export default function ProjectGrid({
           client={client}
           initialFile={dialog.file}
           close={() => setDialog(undefined)}
-          onPublished={() => onRefresh()}
+          onPublished={onRefresh}
         />
       ) : null}
 
@@ -416,7 +417,7 @@ export default function ProjectGrid({
           projects={projects}
           initialProject={dialog.project}
           close={() => setDialog(undefined)}
-          onUploaded={() => onRefresh()}
+          onUploaded={onRefresh}
         />
       ) : null}
 
@@ -614,11 +615,11 @@ function NewProject({ client, close, onCreated }: { client: Api<never>; close: (
               maxLength={64}
               className="font-mono text-xs"
             />
-            <p className="font-mono text-xs text-muted-foreground wrap-anywhere">/p/{slug || 'auto-slug'}</p>
+            <p className="font-mono text-xs text-muted-foreground wrap-anywhere">/p/{slug || t('form.slugAuto')}</p>
           </div>
           <div className="grid gap-2">
             <Label htmlFor="project-max-builds">{t('form.maxBuilds')} <span className="font-normal text-muted-foreground">{t('form.maxBuildsHint')}</span></Label>
-            <Input id="project-max-builds" name="max_builds" type="number" min={0} max={1000} defaultValue={0} />
+            <Input id="project-max-builds" name="max_builds" type="number" min={0} max={maxKeepLatest} defaultValue={0} />
           </div>
         </div>
         <div className="grid gap-2">
@@ -636,7 +637,7 @@ function NewProject({ client, close, onCreated }: { client: Api<never>; close: (
         {protectedDownload ? (
           <div className="grid gap-2">
             <Label htmlFor="initial-password">{t('form.password')}</Label>
-            <Input id="initial-password" name="password" type="password" autoComplete="new-password" minLength={8} maxLength={128} required placeholder={t('form.passwordPlaceholder')} />
+            <Input id="initial-password" name="password" type="password" autoComplete="new-password" minLength={passwordMinLength} maxLength={passwordMaxLength} required placeholder={t('form.passwordPlaceholder')} />
           </div>
         ) : null}
         {error ? <ErrorAlert message={error} /> : null}

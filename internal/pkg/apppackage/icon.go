@@ -43,12 +43,13 @@ func normalizeIconBytes(raw []byte) ([]byte, bool) {
 		}
 		return raw, true
 	}
-	img, _, err := image.Decode(bytes.NewReader(raw))
-	if err != nil {
+	// Check the declared size first: decoding allocates the whole image.
+	cfg, _, err := image.DecodeConfig(bytes.NewReader(raw))
+	if err != nil || cfg.Width <= 0 || cfg.Height <= 0 || cfg.Width > maxIconDimension || cfg.Height > maxIconDimension {
 		return nil, false
 	}
-	b := img.Bounds()
-	if b.Dx() <= 0 || b.Dy() <= 0 || b.Dx() > maxIconDimension || b.Dy() > maxIconDimension {
+	img, _, err := image.Decode(bytes.NewReader(raw))
+	if err != nil {
 		return nil, false
 	}
 	var out bytes.Buffer

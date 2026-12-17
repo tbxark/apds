@@ -12,7 +12,6 @@
 PROTOC_GEN_SPHERE_VERSION=v0.0.7
 PROTOC_GEN_SPHERE_BINDING_VERSION=v0.0.7
 PROTOC_GEN_SPHERE_ERRORS_VERSION=v0.0.5
-PROTOC_GEN_ROUTE_VERSION=v0.0.3
 
 # Protobuf toolchain (api/**)
 BUF_VERSION=v1.73.0
@@ -22,6 +21,5 @@ PROTOC_GEN_GO_VERSION=v1.36.12
 SWAG_VERSION=v1.16.6
 WIRE_VERSION=v0.7.1
 
-# Formatter run by `make fmt` (part of `make gen/all`) and the CLI
+# Linter and formatter run by `make fmt` (part of `make gen/all`) and `make lint`
 GOLANGCI_LINT_VERSION=v2.14.0
-SPHERE_CLI_VERSION=v0.0.4

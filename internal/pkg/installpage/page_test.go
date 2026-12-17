@@ -42,6 +42,19 @@ func TestPlistRendersWellFormedXML(t *testing.T) {
 	}
 }
 
+func TestUDIDPageQuotesSessionLifetimes(t *testing.T) {
+	r := New(config.Distribution{PublicBaseURL: "https://apps.example.org"})
+	for lang, want := range map[string]string{"en": "Within 8 minutes", "zh": "在 8 分钟内"} {
+		html, err := r.UDID(lang, "", false)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !bytes.Contains(html, []byte(want)) {
+			t.Errorf("%s page missing %q", lang, want)
+		}
+	}
+}
+
 func TestUDIDLinkOnIOSDownloads(t *testing.T) {
 	for _, tc := range []struct {
 		platform build.Platform

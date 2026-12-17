@@ -5,7 +5,6 @@ import (
 	"strconv"
 
 	distributionv1 "github.com/tbxark/apds/api/distribution/v1"
-	"github.com/tbxark/apds/internal/biz/distribution"
 	"github.com/tbxark/apds/internal/config"
 	"github.com/tbxark/apds/internal/pkg/database/ent"
 )
@@ -32,7 +31,7 @@ func (s *Service) GetSystemOverview(ctx context.Context, _ *distributionv1.GetSy
 		recent = append(recent, &distributionv1.RecentBuild{
 			ProjectId:   strconv.FormatInt(item.Project.ID, 10),
 			ProjectName: item.Project.Name,
-			ProjectSlug: distribution.ProjectSlug(item.Project),
+			ProjectSlug: item.Project.Slug,
 			Build:       view,
 			InstallUrl:  installURL,
 		})

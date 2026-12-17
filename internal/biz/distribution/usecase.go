@@ -28,7 +28,6 @@ import (
 	"github.com/tbxark/apds/internal/pkg/database/ent/adminsession"
 	"github.com/tbxark/apds/internal/pkg/database/ent/build"
 	"github.com/tbxark/apds/internal/pkg/database/ent/project"
-	"github.com/tbxark/apds/internal/pkg/database/ent/stagedupload"
 	"github.com/tbxark/apds/internal/pkg/database/ent/systemkv"
 	"github.com/tbxark/apds/internal/pkg/database/ent/token"
 )
@@ -131,10 +130,10 @@ func (u *Usecase) CreateUpload(ctx context.Context, projectID int64, fileName st
 		Dir:      uploadID,
 	})
 	if err != nil {
-		return UploadGrant{}, fmt.Errorf("%w: %v", ErrStorage, err)
+		return UploadGrant{}, err
 	}
 	if auth.File.Key != key {
-		return UploadGrant{}, fmt.Errorf("%w: storage key %q", ErrStorage, auth.File.Key)
+		return UploadGrant{}, fmt.Errorf("unexpected storage key %q", auth.File.Key)
 	}
 	// Only persist the row after creating the grant. If the insert fails,
 	// the undisclosed grant expires in the in-memory cache.
@@ -145,7 +144,7 @@ func (u *Usecase) CreateUpload(ctx context.Context, projectID int64, fileName st
 		SetPlatform(platform).
 		SetStorageKey(key).
 		Save(ctx); err != nil {
-		return UploadGrant{}, fmt.Errorf("%w: %v", ErrStorage, err)
+		return UploadGrant{}, err
 	}
 	log.Info("upload authorized", log.String("upload_id", uploadID), log.String("platform", string(platform)))
 	return UploadGrant{
@@ -163,14 +162,12 @@ func (u *Usecase) Finalize(ctx context.Context, uploadID string, opts FinalizeOp
 		return FinalizeResult{}, err
 	}
 
-	lock := u.store.lock(uploadID)
-	lock.Lock()
+	unlock := u.store.lock(uploadID)
 	var (
 		saved          *ent.Build
 		proj           *ent.Project
 		justReady      bool
 		projectCreated bool
-		uploadSource   string
 	)
 	saved, proj, justReady, err = u.finalizeLocked(ctx, uploadID, notes)
 	if errors.Is(err, ErrBuildNotFound) {
@@ -183,7 +180,7 @@ func (u *Usecase) Finalize(ctx context.Context, uploadID string, opts FinalizeOp
 			}
 		}
 	}
-	lock.Unlock()
+	unlock()
 	if err != nil {
 		return FinalizeResult{}, err
 	}
@@ -196,13 +193,8 @@ func (u *Usecase) Finalize(ctx context.Context, uploadID string, opts FinalizeOp
 			u.EnforceProjectRetention(ctx, proj.ID, proj.MaxBuilds)
 		}
 		if proj.WebhookURL != "" {
-			if saved.UploadTokenID == 0 {
-				uploadSource = "admin"
-			} else {
-				names, _ := u.ResolveTokenNames(ctx, []int64{saved.UploadTokenID})
-				uploadSource = UploadSource(saved, names)
-			}
-			u.dispatchBuildWebhook(proj, saved, uploadSource)
+			names, _ := u.ResolveTokenNames(ctx, []int64{saved.UploadTokenID})
+			u.dispatchBuildWebhook(proj, saved, UploadSource(saved, names))
 		}
 	}
 	return FinalizeResult{
@@ -236,7 +228,7 @@ func (u *Usecase) finalizeLocked(ctx context.Context, uploadID, notes string) (*
 		return nil, nil, false, ErrUploadNotReady
 	}
 	if err != nil {
-		return nil, nil, false, fmt.Errorf("%w: %v", ErrStorage, err)
+		return nil, nil, false, err
 	}
 	defer func() {
 		if file.Reader != nil {
@@ -248,7 +240,7 @@ func (u *Usecase) finalizeLocked(ctx context.Context, uploadID, notes string) (*
 	}
 	reader, ok := file.Reader.(io.ReaderAt)
 	if !ok {
-		return nil, nil, false, fmt.Errorf("%w: local package reader does not support random access", ErrStorage)
+		return nil, nil, false, errors.New("local package reader does not support random access")
 	}
 	parsed, err := u.parsePackage(ctx, reader, file.Size, row.Platform)
 	if err != nil {
@@ -299,7 +291,7 @@ func (u *Usecase) finalizeLocked(ctx context.Context, uploadID, notes string) (*
 		return nil, nil, false, ErrForbidden
 	}
 	if err != nil {
-		return nil, nil, false, fmt.Errorf("%w: %v", ErrStorage, err)
+		return nil, nil, false, err
 	}
 	log.Info("upload finalized",
 		log.String("upload_id", uploadID),
@@ -325,23 +317,24 @@ func (u *Usecase) UpdateBuild(ctx context.Context, uploadID, releaseNotes string
 		return nil, ErrInvalidParameter
 	}
 	if err != nil {
-		return nil, fmt.Errorf("%w: %v", ErrStorage, err)
+		return nil, err
 	}
 	return saved, nil
 }
 
 func (u *Usecase) BatchDelete(ctx context.Context, uploadIDs []string) ([]string, error) {
 	deleted := make([]string, 0, len(uploadIDs))
+	var errs []error
 	for _, id := range uploadIDs {
 		if err := u.Delete(ctx, id); err != nil {
-			if errors.Is(err, ErrBuildNotFound) {
-				continue
+			if !errors.Is(err, ErrBuildNotFound) {
+				errs = append(errs, err)
 			}
-			return deleted, err
+			continue
 		}
 		deleted = append(deleted, id)
 	}
-	return deleted, nil
+	return deleted, errors.Join(errs...)
 }
 
 func (u *Usecase) parsePackage(ctx context.Context, reader io.ReaderAt, size int64, platform build.Platform) (apppackage.Info, error) {
@@ -384,7 +377,7 @@ func (u *Usecase) GetInstallable(ctx context.Context, uploadID string) (*ent.Bui
 	}
 	exists, err := u.store.IsFileExists(ctx, row.StorageKey)
 	if err != nil {
-		return nil, fmt.Errorf("%w: %v", ErrStorage, err)
+		return nil, err
 	}
 	if !exists {
 		return nil, ErrBuildNotFound
@@ -443,9 +436,7 @@ func (u *Usecase) IncrementDownloadCount(ctx context.Context, buildID int64) {
 }
 
 func (u *Usecase) Delete(ctx context.Context, uploadID string) error {
-	lock := u.store.lock(uploadID)
-	lock.Lock()
-	defer lock.Unlock()
+	defer u.store.lock(uploadID)()
 
 	row, err := u.byUploadID(ctx, uploadID)
 	if err != nil {
@@ -456,7 +447,7 @@ func (u *Usecase) Delete(ctx context.Context, uploadID string) error {
 
 func (u *Usecase) deleteBuild(ctx context.Context, row *ent.Build) error {
 	if err := u.store.DeleteFile(ctx, row.StorageKey); err != nil {
-		return fmt.Errorf("%w: %v", ErrStorage, err)
+		return err
 	}
 	if row.IconKey != "" {
 		if err := u.store.DeleteIcon(ctx, row.IconKey); err != nil && !errors.Is(err, storageerr.ErrNotFound) {
@@ -468,45 +459,10 @@ func (u *Usecase) deleteBuild(ctx context.Context, row *ent.Build) error {
 	defer cancel()
 	if err := u.db.Build.DeleteOneID(row.ID).Exec(cleanup); err != nil {
 		log.Error("build row delete failed after artifact removal", log.String("upload_id", row.UploadID), log.Err(err))
-		return fmt.Errorf("%w: %v", ErrStorage, err)
+		return err
 	}
 	log.Info("build deleted", log.String("upload_id", row.UploadID))
 	return nil
-}
-
-func (u *Usecase) Latest(ctx context.Context, bundleID string, platform build.Platform) (*ent.Build, error) {
-	const batchSize = 32
-	query := u.db.Build.Query().
-		Where(build.BundleIDEQ(bundleID), build.PlatformEQ(platform), build.StatusEQ(build.StatusReady)).
-		Order(build.ByCreatedAt(sql.OrderDesc()), build.ByID(sql.OrderDesc())).
-		Limit(batchSize)
-	var last *ent.Build
-	for {
-		batch := query.Clone()
-		if last != nil {
-			batch.Where(build.Or(
-				build.CreatedAtLT(last.CreatedAt),
-				build.And(build.CreatedAtEQ(last.CreatedAt), build.IDLT(last.ID)),
-			))
-		}
-		rows, err := batch.All(ctx)
-		if err != nil {
-			return nil, fmt.Errorf("%w: %v", ErrStorage, err)
-		}
-		for _, row := range rows {
-			exists, err := u.store.IsFileExists(ctx, row.StorageKey)
-			if err != nil {
-				return nil, fmt.Errorf("%w: %v", ErrStorage, err)
-			}
-			if exists {
-				return row, nil
-			}
-		}
-		if len(rows) < batchSize {
-			return nil, ErrBundleNotFound
-		}
-		last = rows[len(rows)-1]
-	}
 }
 
 func (u *Usecase) InstallURL(row *ent.Build) string {
@@ -575,27 +531,35 @@ func (u *Usecase) GetOverview(ctx context.Context) (SystemOverview, error) {
 	}
 	out.ProjectCount = int64(projectCount)
 
-	allBuilds, err := u.db.Build.Query().Select(
-		build.FieldStatus,
-		build.FieldFileSize,
-		build.FieldDownloadCount,
-	).All(ctx)
+	var byStatus []struct {
+		Status    build.Status `json:"status"`
+		Count     int64        `json:"n"`
+		Size      int64        `json:"size"`
+		Downloads int64        `json:"downloads"`
+	}
+	if err := u.db.Build.Query().GroupBy(build.FieldStatus).Aggregate(
+		ent.As(ent.Count(), "n"),
+		ent.As(ent.Sum(build.FieldFileSize), "size"),
+		ent.As(ent.Sum(build.FieldDownloadCount), "downloads"),
+	).Scan(ctx, &byStatus); err != nil {
+		return out, err
+	}
+	for _, row := range byStatus {
+		out.BuildCount += row.Count
+		if row.Status == build.StatusReady {
+			out.ReadyBuildCount += row.Count
+			out.TotalFileSize += row.Size
+			out.TotalDownloads += row.Downloads
+		} else {
+			out.PendingBuildCount += row.Count
+		}
+	}
+	// Staged uploads are pending uploads that have no build row yet.
+	stagedCount, err := u.db.StagedUpload.Query().Count(ctx)
 	if err != nil {
 		return out, err
 	}
-	out.BuildCount = int64(len(allBuilds))
-	for _, row := range allBuilds {
-		if row.Status == build.StatusReady {
-			out.ReadyBuildCount++
-			out.TotalFileSize += row.FileSize
-			out.TotalDownloads += row.DownloadCount
-		} else {
-			out.PendingBuildCount++
-		}
-	}
-	if stagedCount, err := u.db.StagedUpload.Query().Where(stagedupload.IDGT(0)).Count(ctx); err == nil {
-		out.PendingBuildCount += int64(stagedCount)
-	}
+	out.PendingBuildCount += int64(stagedCount)
 
 	recentRows, err := u.db.Build.Query().
 		Where(build.StatusEQ(build.StatusReady)).
@@ -715,7 +679,7 @@ func (u *Usecase) byUploadID(ctx context.Context, uploadID string) (*ent.Build, 
 		return nil, ErrBuildNotFound
 	}
 	if err != nil {
-		return nil, fmt.Errorf("%w: %v", ErrStorage, err)
+		return nil, err
 	}
 	return row, nil
 }

@@ -69,7 +69,7 @@ export default function SystemSettings({ client }: { client: Api<never> }) {
 
       {error ? <ErrorAlert message={error} /> : null}
       {loadError ? <ErrorAlert message={loadError} retry={refresh} /> : null}
-      {busy ? <Card><LoadingState label={t('settings.loading')} /></Card> : null}
+      {busy && !settings && !overview ? <Card><LoadingState label={t('settings.loading')} /></Card> : null}
 
       {overview ? (
         <Metrics

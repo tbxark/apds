@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { useLayoutEffect, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
 import {
   Apple, Check, ChevronLeft, ChevronRight, CircleAlert, Copy,
@@ -26,6 +26,7 @@ import { languages } from './i18n'
 import type { Language } from './i18n'
 import { fileSize, platformName, platforms } from './console'
 import type { Project, UploadProgress } from './console'
+import { useCopy } from './useCopy'
 
 export function Brand() {
   return (
@@ -84,10 +85,17 @@ export function Metrics({ label, items, loading = false }: { label: string; item
   )
 }
 
-export function PlatformMark({ platform, size = 'default' }: { platform?: Distributionv1Platform; size?: 'sm' | 'default' | 'lg' }) {
+type IconSize = 'sm' | 'default' | 'lg'
+
+const iconSizes: Record<IconSize, { box: string; icon: string }> = {
+  sm: { box: 'size-7 rounded-md', icon: 'size-3.5' },
+  default: { box: 'size-10 rounded-lg', icon: 'size-4' },
+  lg: { box: 'size-14 rounded-2xl', icon: 'size-6' },
+}
+
+export function PlatformMark({ platform, size = 'default' }: { platform?: Distributionv1Platform; size?: IconSize }) {
   const Icon = platform === platforms.ios ? Apple : Smartphone
-  const box = size === 'lg' ? 'size-14 rounded-2xl' : size === 'sm' ? 'size-7 rounded-md' : 'size-10 rounded-lg'
-  const iconClass = size === 'lg' ? 'size-6' : size === 'sm' ? 'size-3.5' : 'size-4'
+  const { box, icon: iconClass } = iconSizes[size]
   return (
     <Avatar className={cn('shrink-0 border bg-muted/60 after:hidden', box)} aria-hidden="true">
       <AvatarFallback className={cn('bg-transparent text-foreground/80', box)}>
@@ -106,11 +114,12 @@ export function AppIcon({
   iconUrl?: string
   platform?: Distributionv1Platform
   alt?: string
-  size?: 'sm' | 'default' | 'lg'
+  size?: IconSize
 }) {
-  const [failed, setFailed] = useState(false)
-  const box = size === 'lg' ? 'size-14 rounded-2xl' : size === 'sm' ? 'size-7 rounded-md' : 'size-10 rounded-lg'
-  if (!iconUrl || failed) {
+  // Remember which URL failed, so a new iconUrl gets a fresh attempt without an effect.
+  const [failedUrl, setFailedUrl] = useState<string>()
+  const { box } = iconSizes[size]
+  if (!iconUrl || failedUrl === iconUrl) {
     return <PlatformMark platform={platform} size={size} />
   }
   return (
@@ -118,7 +127,7 @@ export function AppIcon({
       src={iconUrl}
       alt={alt}
       loading="lazy"
-      onError={() => setFailed(true)}
+      onError={() => setFailedUrl(iconUrl)}
       className={cn('shrink-0 border bg-muted object-cover shadow-2xs', box)}
     />
   )
@@ -262,25 +271,6 @@ export function ConfirmAction({
       </AlertDialogContent>
     </AlertDialog>
   )
-}
-
-function useCopy(value: string) {
-  const [status, setStatus] = useState<'idle' | 'copied' | 'failed'>('idle')
-  const timer = useRef<number>(undefined)
-  useEffect(() => () => window.clearTimeout(timer.current), [])
-
-  async function copy() {
-    try {
-      await navigator.clipboard.writeText(value)
-      window.clearTimeout(timer.current)
-      setStatus('copied')
-      timer.current = window.setTimeout(() => setStatus('idle'), 1800)
-    } catch {
-      setStatus('failed')
-    }
-  }
-
-  return { copy, copied: status === 'copied', failed: status === 'failed' }
 }
 
 export function CopyField({ label, value }: { label: string; value: string }) {

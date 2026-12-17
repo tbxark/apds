@@ -31,10 +31,9 @@ release)
 	go install "github.com/go-sphere/protoc-gen-sphere@$PROTOC_GEN_SPHERE_VERSION"
 	go install "github.com/go-sphere/protoc-gen-sphere-binding@$PROTOC_GEN_SPHERE_BINDING_VERSION"
 	go install "github.com/go-sphere/protoc-gen-sphere-errors@$PROTOC_GEN_SPHERE_ERRORS_VERSION"
-	go install "github.com/go-sphere/protoc-gen-route@$PROTOC_GEN_ROUTE_VERSION"
 	;;
 local)
-	for plugin in protoc-gen-sphere protoc-gen-sphere-binding protoc-gen-sphere-errors protoc-gen-route; do
+	for plugin in protoc-gen-sphere protoc-gen-sphere-binding protoc-gen-sphere-errors; do
 		if [[ ! -f "$ECOSYSTEM_DIR/$plugin/go.mod" ]]; then
 			echo "SPHERE_CODEGEN_SOURCE=local needs a checkout at $ECOSYSTEM_DIR/$plugin" >&2
 			exit 1

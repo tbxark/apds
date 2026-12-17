@@ -14,6 +14,29 @@ import (
 	"testing"
 )
 
+// Parse reads an iOS or Android package at path. platform is "ios" or "android".
+func Parse(path, platform string) (Info, error) {
+	file, err := os.Open(path)
+	if err != nil {
+		return Info{}, err
+	}
+	defer func() { _ = file.Close() }()
+	stat, err := file.Stat()
+	if err != nil {
+		return Info{}, err
+	}
+	return ParseReader(file, stat.Size(), platform)
+}
+
+func TestNormalizeIconRejectsOversizedJPEG(t *testing.T) {
+	// A JPEG header declaring 60000x60000 must be refused before any decode.
+	raw := []byte{0xff, 0xd8, 0xff, 0xc0, 0x00, 0x11, 0x08, 0xea, 0x60, 0xea, 0x60, 0x03,
+		0x01, 0x22, 0x00, 0x02, 0x11, 0x01, 0x03, 0x11, 0x01, 0xff, 0xd9}
+	if out, ok := normalizeIconBytes(raw); ok {
+		t.Fatalf("normalizeIconBytes accepted an oversized JPEG: %d bytes", len(out))
+	}
+}
+
 func TestParseIPA(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "app.ipa")
 	writeIPA(t, path)

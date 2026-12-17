@@ -168,6 +168,7 @@ const zh = {
     descriptionPlaceholder: '例如：测试环境内部每日构建',
     slug: '自定义短链',
     slugPlaceholder: '留空自动生成',
+    slugAuto: '自动生成',
     maxBuilds: '保留版本上限',
     maxBuildsHint: '（0 不限制）',
     access: '下载权限',
@@ -340,6 +341,7 @@ const zh = {
   },
   provision: {
     title: '描述文件',
+    loadFailed: '无法加载描述文件：{{message}}',
     name: '描述文件名称',
     team: '团队',
     expires: '过期时间',
@@ -348,7 +350,6 @@ const zh = {
     copyAll: '复制全部',
     noMatch: '没有匹配的设备。',
     noDevices: '该描述文件未列出具体设备。',
-    loading: '正在读取描述文件…',
     types: {
       adHoc: 'Ad Hoc',
       development: '开发',
@@ -379,6 +380,7 @@ const zh = {
       title: 'CLI / CI 快捷接入',
       desc: '使用上面签发的令牌即可在本地或 GitHub Actions 中一键发布版本。',
       shell: 'Shell / 本地终端',
+      github: 'GitHub Actions',
     },
     modal: {
       issued: '上传令牌已签发',
@@ -405,6 +407,7 @@ const zh = {
     maxBuilds: '最大保留构建数',
     maxBuildsHint: '填 0 不限制数量。保存和发布时，系统会立即删除超出上限的最旧构建。',
     webhook: {
+      url: 'Webhook 地址',
       title: 'Webhook 发布通知',
       desc: '每次新构建发布成功后，异步向目标地址发送 JSON 事件（<code>build.published</code>）。',
       secret: '签名密钥（可选）',
@@ -412,6 +415,7 @@ const zh = {
       secretKeep: '留空保持当前密钥不变',
       secretNew: '填写后将在请求头附带 X-APDS-Signature',
       clearSecret: '保存时清空已配置的签名密钥',
+      testClearHint: '签名密钥已设为清空时无法发送测试，请先保存再测试。',
       testOk: '测试推送成功 · HTTP {{status}} · {{ms}} ms',
     },
     saveMeta: '正在保存…',

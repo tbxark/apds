@@ -28,7 +28,7 @@ import (
 
 func udidServer(base string) http.Handler {
 	conf := config.Distribution{PublicBaseURL: base, InstallPage: config.InstallPageConfig{Title: "QA & Test"}}
-	app := &App{conf: conf, pages: installpage.New(conf)}
+	app := &App{conf: conf, pages: installpage.New(conf), limit: credentialRateLimit()}
 	engine := httpsrv.NewServer("test", "", httpsrv.Options{})
 	engine.Use(app.authenticate)
 	app.mountUDID(engine.Group("/"))

@@ -12,26 +12,14 @@ import { Label } from '@/components/ui/label'
 import { Select, SelectContent, SelectGroup, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { Textarea } from '@/components/ui/textarea'
 import { cn } from '@/lib/utils'
-import type {
-  Api,
-  Distributionv1Build,
-  Distributionv1InspectBuildUploadResponse,
-  Distributionv1UploadProject,
-} from './api/swagger/Api'
+import type { Api, Distributionv1InspectBuildUploadResponse } from './api/swagger/Api'
 import {
-  errorMessage, fileSize, formatVersion, platformName, uploadFileWithProgress, uploadTarget, validatePackageFile,
+  errorMessage, fileSize, formatVersion, passwordMaxLength, passwordMinLength, platformName, stageUpload, validatePackageFile,
 } from './console'
-import type { UploadProgress } from './console'
+import type { PublishedResult, UploadProgress } from './console'
 import { AccessBadge, AppIcon, ErrorAlert, Modal, UploadStatus } from './ui'
 import { ProvisionTypeLabel } from './ProvisionPanel'
 import { ShareLinks } from './ShareLinks'
-
-interface PublishedResult {
-  installUrl: string
-  build?: Distributionv1Build
-  project?: Distributionv1UploadProject
-  projectCreated?: boolean
-}
 
 type StageState =
   | { kind: 'select'; error?: string }
@@ -72,12 +60,9 @@ export default function QuickUploadDialog({
     client.v1.buildsUploadsCancelCreate(uploadId).catch(() => {})
   }, [client])
 
+  // Rechecking the same file keeps whatever the user already typed; only a new file resets the form.
   const applyInspected = useCallback((inspected: Distributionv1InspectBuildUploadResponse, fileName: string) => {
     setPreviewError('')
-    setProjectName(inspected.package?.app_title?.slice(0, 100) ?? '')
-    setSlug('')
-    setProtectedDownload(false)
-    setPassword('')
     setState({ kind: 'preview', inspected, fileName })
   }, [])
 
@@ -94,43 +79,17 @@ export default function QuickUploadDialog({
 
     const controller = new AbortController()
     abortRef.current = controller
-    const ext = file.name.toLowerCase().endsWith('.ipa') ? '.ipa' : '.apk'
     let uploadId = ''
 
     try {
-      setState({ kind: 'uploading', file, stage: t('upload.stage.grant') })
-      const grant = (await client.v1.buildsUploadsCreate(
-        { file_name: file.name },
-        { signal: controller.signal },
-      )).data.data
-      if (!grant?.upload_url || !grant.upload_id || grant.upload_method !== 'PUT') {
-        throw new Error(t('upload.noGrant'))
-      }
-      uploadId = grant.upload_id
-      stagedUploadIdRef.current = uploadId
-
-      if (grant.max_bytes && file.size > grant.max_bytes) {
-        cancelStagedOnServer(uploadId)
-        stagedUploadIdRef.current = ''
-        throw new Error(t('upload.tooLarge', { size: fileSize(grant.max_bytes) }))
-      }
-
-      const target = uploadTarget(grant.upload_url)
-      setState({
-        kind: 'uploading',
-        file,
-        stage: t('upload.stage.uploading'),
-        progress: { loaded: 0, total: file.size, percent: 0, bytesPerSecond: 0 },
+      uploadId = await stageUpload(client, file, {
+        signal: controller.signal,
+        onGranted: id => {
+          uploadId = id
+          stagedUploadIdRef.current = id
+        },
+        onStatus: (stage, progress) => setState({ kind: 'uploading', file, stage, progress }),
       })
-      const sent = await uploadFileWithProgress(
-        target.url,
-        file,
-        progress => setState({ kind: 'uploading', file, stage: t('upload.stage.uploading'), progress }),
-        controller.signal,
-      )
-      if (sent.key !== `builds/${uploadId}/app${ext}`) {
-        throw new Error(t('upload.notConfirmed'))
-      }
 
       setState({
         kind: 'uploading',
@@ -142,6 +101,10 @@ export default function QuickUploadDialog({
       if (!inspected?.upload_id || !inspected.package) {
         throw new Error(t('quick.noInspect'))
       }
+      setProjectName(inspected.package.app_title?.slice(0, 100) ?? '')
+      setSlug('')
+      setProtectedDownload(false)
+      setPassword('')
       applyInspected(inspected, file.name)
     } catch (err) {
       if (uploadId && stagedUploadIdRef.current === uploadId) {
@@ -222,7 +185,7 @@ export default function QuickUploadDialog({
     if (state.kind !== 'preview' || !state.inspected.upload_id || publishing) return
 
     const isNewProject = !state.inspected.matched_project
-    if (isNewProject && protectedDownload && (password.length < 8 || password.length > 128)) {
+    if (isNewProject && protectedDownload && (password.length < passwordMinLength || password.length > passwordMaxLength)) {
       setPreviewError(t('quick.passwordLength'))
       return
     }
@@ -434,7 +397,7 @@ export default function QuickUploadDialog({
                     className="font-mono text-xs"
                   />
                   <p className="font-mono text-[11px] text-muted-foreground">
-                    /p/{slug || state.inspected.suggested_slug || 'auto-slug'}
+                    /p/{slug || state.inspected.suggested_slug || t('form.slugAuto')}
                   </p>
                 </div>
               </div>
@@ -465,8 +428,8 @@ export default function QuickUploadDialog({
                     autoComplete="new-password"
                     value={password}
                     onChange={event => setPassword(event.target.value)}
-                    minLength={8}
-                    maxLength={128}
+                    minLength={passwordMinLength}
+                    maxLength={passwordMaxLength}
                     required
                     disabled={publishing || rechecking}
                     placeholder={t('form.passwordPlaceholder')}

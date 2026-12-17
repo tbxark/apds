@@ -204,7 +204,7 @@ func (r *Renderer) Render(opts RenderOptions) ([]byte, error) {
 		UDIDURL:      r.udidURL,
 		Version:      row.BundleVersion,
 		BuildNumber:  row.BuildNumber,
-		Size:         humanSize(row.FileSize),
+		Size:         HumanSize(row.FileSize),
 		Downloads:    row.DownloadCount,
 		When:         time.Unix(row.CreatedAt, 0).UTC().Format(time.RFC3339),
 		ReleaseNotes: row.ReleaseNotes,
@@ -278,10 +278,6 @@ func xmlEscape(s string) string {
 	return b.String()
 }
 
-func HumanSize(size int64) string {
-	return humanSize(size)
-}
-
 func qrSVG(content string) string {
 	code, err := qr.Encode(content, qr.L)
 	if err != nil {
@@ -304,7 +300,8 @@ func qrSVG(content string) string {
 	return b.String()
 }
 
-func humanSize(size int64) string {
+// HumanSize formats a byte count for display.
+func HumanSize(size int64) string {
 	switch {
 	case size < 1024:
 		return fmt.Sprintf("%d B", size)

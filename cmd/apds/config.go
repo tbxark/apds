@@ -30,14 +30,12 @@ type fileConfig struct {
 }
 
 func loadSettings(g globals) (settings, error) {
-	path := g.config
-	if path == "" {
-		path = os.Getenv("APDS_CONFIG")
-	}
-	if path == "" {
+	path := cmp.Or(g.config, os.Getenv("APDS_CONFIG"))
+	explicit := path != ""
+	if !explicit {
 		path = defaultConfigPath()
 	}
-	file, err := readFileConfig(path)
+	file, err := readFileConfig(path, explicit)
 	if err != nil {
 		return settings{}, err
 	}
@@ -67,10 +65,12 @@ func loadSettings(g globals) (settings, error) {
 	return settings{server: strings.TrimRight(server, "/"), token: token, asJSON: g.json}, nil
 }
 
-func readFileConfig(path string) (fileConfig, error) {
+// readFileConfig reads the CLI config file. A missing file is fine for the
+// default location but an error for a path the user named.
+func readFileConfig(path string, explicit bool) (fileConfig, error) {
 	raw, err := os.ReadFile(path)
 	if err != nil {
-		if os.IsNotExist(err) {
+		if os.IsNotExist(err) && !explicit {
 			return fileConfig{}, nil
 		}
 		return fileConfig{}, fmt.Errorf("config: %w", err)

@@ -120,7 +120,7 @@ func (u *Usecase) TestProjectWebhook(ctx context.Context, projectID int64, overr
 }
 
 func (u *Usecase) buildWebhookPayload(event string, p *ent.Project, row *ent.Build, uploadSource string) WebhookPayload {
-	slug := ProjectSlug(p)
+	slug := p.Slug
 	payload := WebhookPayload{
 		Event:     event,
 		Timestamp: time.Now().UTC().Format(time.RFC3339),

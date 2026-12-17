@@ -19,7 +19,7 @@ func (Project) Fields() []ent.Field {
 		field.Int64("id").Unique().Immutable().DefaultFunc(nextIDFunc),
 		field.String("name").NotEmpty().Validate(validateParsedText(100)),
 		field.String("description").Default("").Validate(validateMultilineText(500)),
-		field.String("slug").Optional().Nillable().Unique().Validate(validateSlug),
+		field.String("slug").Unique().Validate(validateSlug),
 		field.Enum("platform").Values("ios", "android").Immutable(),
 		field.String("bundle_id").NotEmpty().Immutable().Validate(validateBundleID),
 		field.String("password_hash").Default("").Sensitive(),

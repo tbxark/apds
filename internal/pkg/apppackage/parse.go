@@ -6,7 +6,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"os"
 	"regexp"
 	"strconv"
 	"strings"
@@ -35,20 +34,6 @@ type Info struct {
 	IconPNG       []byte
 	// Provision is set for iOS packages that embed a provisioning profile.
 	Provision Provision
-}
-
-// Parse reads an iOS or Android package at path. platform is "ios" or "android".
-func Parse(path, platform string) (Info, error) {
-	file, err := os.Open(path)
-	if err != nil {
-		return Info{}, err
-	}
-	defer func() { _ = file.Close() }()
-	stat, err := file.Stat()
-	if err != nil {
-		return Info{}, err
-	}
-	return ParseReader(file, stat.Size(), platform)
 }
 
 // ParseReader reads only the ZIP directory and platform metadata entries.

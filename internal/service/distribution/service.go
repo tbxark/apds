@@ -71,7 +71,7 @@ func (s *Service) toUploadProject(row *ent.Project) *distributionv1.UploadProjec
 	if row == nil {
 		return nil
 	}
-	slug := distribution.ProjectSlug(row)
+	slug := row.Slug
 	return &distributionv1.UploadProject{
 		Id:                strconv.FormatInt(row.ID, 10),
 		Name:              row.Name,
@@ -119,9 +119,9 @@ func mapBuild(err error) error {
 	case errors.Is(err, distribution.ErrBuildNotFound):
 		return distributionv1.BuildError_BUILD_ERROR_NOT_FOUND
 	case errors.Is(err, distribution.ErrForbidden):
-		return distributionv1.TokenError_TOKEN_ERROR_FORBIDDEN
+		return distributionv1.BuildError_BUILD_ERROR_FORBIDDEN
 	case errors.Is(err, distribution.ErrProjectNotFound):
-		return distributionv1.ProjectError_PROJECT_ERROR_NOT_FOUND
+		return distributionv1.BuildError_BUILD_ERROR_PROJECT_NOT_FOUND
 	case errors.Is(err, distribution.ErrPlatformMismatch):
 		return distributionv1.BuildError_BUILD_ERROR_PLATFORM_MISMATCH
 	case errors.Is(err, distribution.ErrIdentifierMismatch):

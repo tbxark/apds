@@ -2,7 +2,6 @@ package distribution
 
 import (
 	"context"
-	"fmt"
 	"time"
 
 	"entgo.io/ent/dialect/sql"
@@ -16,14 +15,14 @@ import (
 // reject the request.
 func (u *Usecase) Authenticate(ctx context.Context, secret string) (*ent.Token, error) {
 	if secret == "" {
-		return nil, ErrInvalidParameter
+		return nil, ErrUnauthorized
 	}
 	row, err := u.db.Token.Query().Where(token.TokenHashEQ(database.HashToken(secret))).Only(ctx)
 	if ent.IsNotFound(err) || (err == nil && row.RevokedAt != 0) {
-		return nil, ErrInvalidParameter
+		return nil, ErrUnauthorized
 	}
 	if err != nil {
-		return nil, fmt.Errorf("%w: %v", ErrStorage, err)
+		return nil, err
 	}
 	if time.Since(time.Unix(row.LastUsedAt, 0)) >= time.Minute {
 		if _, err := u.db.Token.UpdateOneID(row.ID).SetLastUsedAt(time.Now().Unix()).Save(ctx); err != nil {
@@ -39,7 +38,7 @@ func (u *Usecase) CreateToken(ctx context.Context, projectID int64, name string)
 	}
 	row, secret, err := database.IssueToken(ctx, u.db.Token, projectID, name)
 	if err != nil {
-		return nil, "", fmt.Errorf("%w: %v", ErrStorage, err)
+		return nil, "", err
 	}
 	log.Info("token created", log.Int64("token_id", row.ID), log.String("name", name), log.String("prefix", row.Prefix))
 	return row, secret, nil
@@ -52,7 +51,7 @@ func (u *Usecase) ListTokens(ctx context.Context, projectID, page int64, pageSiz
 	query := u.db.Token.Query().Where(token.ProjectIDEQ(projectID), token.RevokedAtEQ(0))
 	count, err := query.Clone().Count(ctx)
 	if err != nil {
-		return nil, 0, fmt.Errorf("%w: %v", ErrStorage, err)
+		return nil, 0, err
 	}
 	if count == 0 || page > int64((count-1)/pageSize) {
 		return nil, count, nil
@@ -63,7 +62,7 @@ func (u *Usecase) ListTokens(ctx context.Context, projectID, page int64, pageSiz
 		Offset(int(page) * pageSize).
 		All(ctx)
 	if err != nil {
-		return nil, 0, fmt.Errorf("%w: %v", ErrStorage, err)
+		return nil, 0, err
 	}
 	return rows, count, nil
 }
@@ -74,13 +73,13 @@ func (u *Usecase) RevokeToken(ctx context.Context, id int64) error {
 		return ErrTokenNotFound
 	}
 	if err != nil {
-		return fmt.Errorf("%w: %v", ErrStorage, err)
+		return err
 	}
 	if row.RevokedAt != 0 {
 		return nil
 	}
 	if _, err := u.db.Token.UpdateOneID(id).SetRevokedAt(time.Now().Unix()).Save(ctx); err != nil {
-		return fmt.Errorf("%w: %v", ErrStorage, err)
+		return err
 	}
 	log.Info("token revoked", log.Int64("token_id", id), log.String("name", row.Name))
 	return nil

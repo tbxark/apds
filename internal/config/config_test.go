@@ -28,8 +28,8 @@ func TestNewConfigAppliesHTTPDefaults(t *testing.T) {
 	if got := config.API.HTTP.MaxBodyBytes; got != 512<<20 {
 		t.Errorf("MaxBodyBytes = %d, want 512 MiB", got)
 	}
-	if got := config.API.HTTP.ReadTimeoutSeconds; got != 300 {
-		t.Errorf("ReadTimeoutSeconds = %d, want 300", got)
+	if got := config.API.HTTP.ReadTimeoutSeconds; got != 0 {
+		t.Errorf("ReadTimeoutSeconds = %d, want 0 (server default)", got)
 	}
 }
 
@@ -80,8 +80,8 @@ func TestNewConfigValidatesGitHubSignIn(t *testing.T) {
 
 func TestNewConfigValidatesAdminPasswordHash(t *testing.T) {
 	cases := map[string]string{
-		"no longer supported": `{"distribution":{"admin":{"password":"plaintext-pw"}}}`,
-		"not a bcrypt hash":   `{"distribution":{"admin":{"password_hash":"plaintext-pw"}}}`,
+		"unknown field":     `{"distribution":{"admin":{"password":"plaintext-pw"}}}`,
+		"not a bcrypt hash": `{"distribution":{"admin":{"password_hash":"plaintext-pw"}}}`,
 	}
 	for want, content := range cases {
 		if _, err := NewConfig(writeConfig(t, content)); err == nil || !strings.Contains(err.Error(), want) {
@@ -146,6 +146,13 @@ func TestNewConfigLoadsHTTPServerOptions(t *testing.T) {
 	if len(got.TrustedProxies) != 1 || got.TrustedProxies[0] != "10.0.0.0/8" ||
 		got.MaxBodyBytes != 536870912 || got.ReadTimeoutSeconds != 300 || got.IdleTimeoutSeconds != -1 {
 		t.Errorf("API.HTTP options = %+v", got)
+	}
+}
+
+func TestNewConfigRejectsUnknownKeys(t *testing.T) {
+	_, err := NewConfig(writeConfig(t, `{"api":{"http":{"trusted_proxy":["10.0.0.0/8"]}}}`))
+	if err == nil || !strings.Contains(err.Error(), "trusted_proxy") {
+		t.Fatalf("NewConfig() error = %v, want an unknown field error", err)
 	}
 }
 

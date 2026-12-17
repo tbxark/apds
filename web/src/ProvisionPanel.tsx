@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Check, Copy } from 'lucide-react'
 import { Badge } from '@/components/ui/badge'
@@ -6,6 +6,7 @@ import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import type { Distributionv1ProvisionProfile } from './api/swagger/Api'
 import { formatDate } from './console'
+import { useCopy } from './useCopy'
 
 export function ProvisionTypeLabel({ type }: { type?: string }) {
   const { t } = useTranslation()
@@ -18,30 +19,11 @@ export function ProvisionTypeLabel({ type }: { type?: string }) {
   }
 }
 
-function useCopyAll(value: string) {
-  const [status, setStatus] = useState<'idle' | 'copied' | 'failed'>('idle')
-  const timer = useRef<number>(undefined)
-  useEffect(() => () => window.clearTimeout(timer.current), [])
-
-  async function copy() {
-    try {
-      await navigator.clipboard.writeText(value)
-      window.clearTimeout(timer.current)
-      setStatus('copied')
-      timer.current = window.setTimeout(() => setStatus('idle'), 1800)
-    } catch {
-      setStatus('failed')
-    }
-  }
-
-  return { copy, copied: status === 'copied', failed: status === 'failed' }
-}
-
 export function ProvisionPanel({ provision }: { provision: Distributionv1ProvisionProfile }) {
   const { t } = useTranslation()
   const devices = useMemo(() => provision.devices ?? [], [provision.devices])
   const [query, setQuery] = useState('')
-  const { copy, copied, failed } = useCopyAll(devices.join('\n'))
+  const { copy, copied, failed } = useCopy(devices.join('\n'))
   const needle = query.trim().toLowerCase()
   const visible = useMemo(
     () => (needle ? devices.filter(id => id.toLowerCase().includes(needle)) : devices),

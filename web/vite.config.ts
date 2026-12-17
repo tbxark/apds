@@ -10,10 +10,10 @@ export default defineConfig(({ mode, command, isPreview }) => {
     '/v1': { target },
     '/uploads': { target },
     '/icons': { target },
-    '/get': { target },
+    '/get/': { target },
     '/udid': { target },
-    '/p': { target },
-    '/files': { target },
+    '/p/': { target },
+    '/files/': { target },
   }
   return {
     plugins: [react(), tailwindcss()],

@@ -6,6 +6,16 @@ import (
 	"time"
 )
 
+const (
+	// ProfileTTL is how long a downloaded profile's challenge stays valid.
+	ProfileTTL = 10 * time.Minute
+	// ResultTTL is how long an unread UDID result is kept.
+	ResultTTL = 5 * time.Minute
+	// InstallWindow is the time the lookup page asks people to finish installing
+	// the profile in; it sits inside ProfileTTL to leave slack.
+	InstallWindow = ProfileTTL - 2*time.Minute
+)
+
 // Sessions exchanges a single-use profile challenge for a separate result
 // token. A copy of a downloaded profile cannot be used to read the result.
 type Sessions struct {
@@ -28,7 +38,7 @@ func (s *Sessions) Begin() string {
 	if s.entries == nil {
 		s.entries = make(map[string]entry)
 	}
-	return s.issue("", 10*time.Minute)
+	return s.issue("", ProfileTTL)
 }
 
 func (s *Sessions) Complete(challenge, id string) string {
@@ -40,7 +50,7 @@ func (s *Sessions) Complete(challenge, id string) string {
 	}
 	e.timer.Stop()
 	delete(s.entries, challenge)
-	return s.issue(id, 5*time.Minute)
+	return s.issue(id, ResultTTL)
 }
 
 func (s *Sessions) Take(token string) string {

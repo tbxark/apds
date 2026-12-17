@@ -60,6 +60,9 @@ func openSQLite(conf config.DatabaseConfig, mode string) (*Handle, error) {
 	if err != nil {
 		return nil, err
 	}
+	// One connection serializes all access, which suits SQLite's single writer.
+	// Rule: inside a transaction use only the tx client. A query on the plain
+	// client waits for the connection the transaction holds and hangs forever.
 	db.SetMaxOpenConns(1)
 	db.SetMaxIdleConns(1)
 	client := ent.NewClient(ent.Driver(entsql.OpenDB(dialect.SQLite, db)))

@@ -128,7 +128,6 @@ export interface Distributionv1FinalizeBuildUploadRequest {
 
 export interface Distributionv1FinalizeBuildUploadResponse {
   build?: Distributionv1Build;
-  /** 仅当 build.status 为 ready 时非空。 */
   install_url?: string;
   /** 所属项目摘要。 */
   project?: Distributionv1UploadProject;
@@ -141,11 +140,6 @@ export interface Distributionv1GetBuildProvisionResponse {
 }
 
 export interface Distributionv1GetBuildResponse {
-  build?: Distributionv1Build;
-  install_url?: string;
-}
-
-export interface Distributionv1GetLatestBuildByBundleResponse {
   build?: Distributionv1Build;
   install_url?: string;
 }
@@ -247,7 +241,7 @@ export interface Distributionv1ProvisionProfile {
 export interface Distributionv1QuickCreateProjectInput {
   /** 留空时默认使用包内解析出的 app_title（最多 100 字符）。 */
   name?: string;
-  /** 留空表示公开下载；非空时为 8 到 128 位下载密码。 */
+  /** 留空表示公开下载；非空时为下载密码，最长 128 位，最短长度由业务层校验。 */
   password?: string;
   /** 可选自定义短链；留空自动生成。 */
   slug?: string;
@@ -485,19 +479,6 @@ export interface HttpzDataResponseDistributionv1GetBuildResponse {
   success?: boolean;
 }
 
-export interface HttpzDataResponseDistributionv1GetLatestBuildByBundleResponse {
-  /**
-   * Code is an optional application-specific code for a successful result.
-   * WithJson never sets it, so it is omitted unless a handler that builds
-   * the envelope itself fills it in.
-   * @default 0
-   */
-  code?: number;
-  data?: Distributionv1GetLatestBuildByBundleResponse;
-  /** @default true */
-  success?: boolean;
-}
-
 export interface HttpzDataResponseDistributionv1GetSystemOverviewResponse {
   /**
    * Code is an optional application-specific code for a successful result.
@@ -728,9 +709,6 @@ export type BuildsPartialUpdateData =
 
 export type BuildsProvisionListData =
   HttpzDataResponseDistributionv1GetBuildProvisionResponse;
-
-export type BundlesLatestListData =
-  HttpzDataResponseDistributionv1GetLatestBuildByBundleResponse;
 
 export type ProjectsListData =
   HttpzDataResponseDistributionv1ListProjectsResponse;
@@ -1251,29 +1229,6 @@ export class Api<SecurityDataType extends unknown> {
     buildsProvisionList: (uploadId: string, params: RequestParams = {}) =>
       this.http.request<BuildsProvisionListData, HttpzErrorResponse>({
         path: `/v1/builds/${uploadId}/provision`,
-        method: "GET",
-        secure: true,
-        type: ContentType.Json,
-        format: "json",
-        ...params,
-      }),
-
-    /**
-     * @description 返回指定应用和平台下最近一条仍可下载的构建。同秒并列时取 id 较大者。
-     *
-     * @tags distribution.v1, distribution.v1.BundleService
-     * @name BundlesLatestList
-     * @summary GetLatestBuildByBundle
-     * @request GET:/v1/bundles/{bundle_id}/{platform}/latest
-     * @secure
-     */
-    bundlesLatestList: (
-      bundleId: string,
-      platform: string,
-      params: RequestParams = {},
-    ) =>
-      this.http.request<BundlesLatestListData, HttpzErrorResponse>({
-        path: `/v1/bundles/${bundleId}/${platform}/latest`,
         method: "GET",
         secure: true,
         type: ContentType.Json,

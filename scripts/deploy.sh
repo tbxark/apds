@@ -177,13 +177,13 @@ printf '%s\n' "$UNIT_CONTENT" | ssh_run \
   "cat > '$DEPLOY_DIR/.${SERVICE_NAME}.service.tmp' && install -m 0644 '$DEPLOY_DIR/.${SERVICE_NAME}.service.tmp' \"\$HOME/.config/systemd/user/${SERVICE_NAME}.service\" && rm -f '$DEPLOY_DIR/.${SERVICE_NAME}.service.tmp'"
 
 # ---------- Upload binaries and switch symlinks atomically ----------
-# Deploys before the rename used "app"; fall back to it so a failed first deploy
-# still rolls back to the old binary.
-PREV_SERVER="$(ssh_run "readlink '$DEPLOY_DIR/server' 2>/dev/null || readlink '$DEPLOY_DIR/app' 2>/dev/null || true")"
+PREV_SERVER="$(ssh_run "readlink '$DEPLOY_DIR/server' 2>/dev/null || true")"
 PREV_CLI="$(ssh_run "readlink '$DEPLOY_DIR/apds' 2>/dev/null || true")"
 
 # ---------- Sync config.json ----------
-local_sum() { shasum -a 256 "$1" 2>/dev/null | cut -d' ' -f1 || sha256sum "$1" | cut -d' ' -f1; }
+local_sum() {
+  if command -v shasum >/dev/null 2>&1; then shasum -a 256 "$1"; else sha256sum "$1"; fi | cut -d' ' -f1
+}
 LOCAL_CONFIG_SUM="$(local_sum "$DEPLOY_CONFIG")"
 REMOTE_CONFIG_SUM="$(ssh_run "sha256sum '$DEPLOY_DIR/config.json' 2>/dev/null | cut -d' ' -f1 || true")"
 CONFIG_CHANGED=0
@@ -258,8 +258,6 @@ for prefix in server apds; do
     rm -f -- "$f"
   done < <(ls -1t "${prefix}"-*-"${goos}-${goarch}" 2>/dev/null | tail -n +"$((keep + 1))" || true)
 done
-# Remove the pre-rename "app" symlink and app-* releases.
-rm -f -- app app-*-"${goos}-${goarch}"
 REMOTE
 
 if [[ "$(ssh_run 'loginctl show-user "$(id -un)" -p Linger --value 2>/dev/null || true')" != "yes" ]]; then

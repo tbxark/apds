@@ -26,7 +26,7 @@ func (a *App) mountUDID(root httpx.Router) {
 		return
 	}
 
-	root.GET("/udid/profile.mobileconfig", credentialRateLimit()(func(ctx httpx.Context) error {
+	root.GET("/udid/profile.mobileconfig", a.limit(func(ctx httpx.Context) error {
 		noStore(ctx)
 		challenge := sessions.Begin()
 		if challenge == "" {
@@ -41,7 +41,7 @@ func (a *App) mountUDID(root httpx.Router) {
 		return ctx.Bytes(http.StatusOK, body, "application/x-apple-aspen-config")
 	}))
 
-	root.POST("/udid/callback", credentialRateLimit()(func(ctx httpx.Context) error {
+	root.POST("/udid/callback", a.limit(func(ctx httpx.Context) error {
 		noStore(ctx)
 		const maxBytes = 32 << 10
 		raw, err := io.ReadAll(io.LimitReader(ctx.BodyReader(), maxBytes+1))

@@ -9,18 +9,11 @@ import { Label } from '@/components/ui/label'
 import { Select, SelectContent, SelectGroup, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { Textarea } from '@/components/ui/textarea'
 import { cn } from '@/lib/utils'
-import type { Api, Distributionv1Build } from './api/swagger/Api'
-import {
-  errorMessage, fileSize, formatVersion, platforms, uploadFileWithProgress, uploadTarget,
-} from './console'
-import type { Project, UploadProgress } from './console'
+import type { Api } from './api/swagger/Api'
+import { errorMessage, fileSize, formatVersion, platformName, platforms, stageUpload } from './console'
+import type { Project, PublishedResult, UploadProgress } from './console'
 import { ErrorAlert, Modal, ProjectIdentity, UploadStatus } from './ui'
 import { ShareLinks } from './ShareLinks'
-
-interface PublishedResult {
-  installUrl: string
-  build?: Distributionv1Build
-}
 
 export default function UploadDialog({ client, projects, initialProject, close, onUploaded }: {
   client: Api<never>
@@ -52,7 +45,7 @@ export default function UploadDialog({ client, projects, initialProject, close, 
               <SelectGroup>
                 {projects.map(item => (
                   <SelectItem key={item.id} value={item.id}>
-                    <span className="truncate">{item.name} · {item.bundle_id} · {item.platform === platforms.ios ? 'iOS' : 'Android'}</span>
+                    <span className="truncate">{item.name} · {item.bundle_id} · {platformName(item.platform)}</span>
                   </SelectItem>
                 ))}
               </SelectGroup>
@@ -124,27 +117,17 @@ function UploadForm({ project, client, stage, setStage, close, complete }: {
     const controller = new AbortController()
     abortRef.current = controller
     try {
-      setStage(t('upload.stage.grant'))
-      const grant = (await client.v1.buildsUploadsCreate(
-        { file_name: file.name, project_id: project.id },
-        { signal: controller.signal },
-      )).data.data
-      if (!grant?.upload_url || !grant.upload_id || grant.upload_method !== 'PUT') {
-        throw new Error(t('upload.noGrant'))
-      }
-      if (grant.max_bytes && file.size > grant.max_bytes) {
-        throw new Error(t('upload.tooLarge', { size: fileSize(grant.max_bytes) }))
-      }
-      const target = uploadTarget(grant.upload_url)
-      setStage(t('upload.stage.uploading'))
-      setProgress({ loaded: 0, total: file.size, percent: 0, bytesPerSecond: 0 })
-      const sent = await uploadFileWithProgress(target.url, file, setProgress, controller.signal)
-      if (sent.key !== `builds/${grant.upload_id}/app${extension}`) {
-        throw new Error(t('upload.notConfirmed'))
-      }
+      const uploadId = await stageUpload(client, file, {
+        projectId: project.id,
+        signal: controller.signal,
+        onStatus: (nextStage, nextProgress) => {
+          setStage(nextStage)
+          setProgress(nextProgress)
+        },
+      })
       setStage(t('upload.stage.finalizing'))
       const finalized = (await client.v1.buildsUploadsFinalizeCreate(
-        grant.upload_id,
+        uploadId,
         { release_notes: notes.trim() },
         { signal: controller.signal },
       )).data.data

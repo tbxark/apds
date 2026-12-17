@@ -22,7 +22,6 @@ func TestNewEngineServerTimeouts(t *testing.T) {
 		{name: "defaults", wantRead: DefaultReadTimeout, wantIdle: DefaultIdleTimeout},
 		{name: "configured", opts: Options{ReadTimeoutSeconds: 7, IdleTimeoutSeconds: 9}, wantRead: 7 * time.Second, wantIdle: 9 * time.Second},
 		{name: "disabled", opts: Options{ReadTimeoutSeconds: -1, IdleTimeoutSeconds: -1}},
-		{name: "upload defaults", opts: Options{}.WithUploadDefaults(), wantRead: DefaultUploadReadTimeout, wantIdle: DefaultIdleTimeout},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

@@ -171,6 +171,7 @@ const en = {
     descriptionPlaceholder: 'e.g. Internal nightly builds for testing',
     slug: 'Custom slug',
     slugPlaceholder: 'Leave blank to generate',
+    slugAuto: 'auto-slug',
     maxBuilds: 'Build retention limit',
     maxBuildsHint: '(0 = unlimited)',
     access: 'Download access',
@@ -350,6 +351,7 @@ const en = {
   },
   provision: {
     title: 'Provisioning profile',
+    loadFailed: 'Could not load the provisioning profile: {{message}}',
     name: 'Profile name',
     team: 'Team',
     expires: 'Expires',
@@ -358,7 +360,6 @@ const en = {
     copyAll: 'Copy all',
     noMatch: 'No matching device.',
     noDevices: 'This profile does not list individual devices.',
-    loading: 'Reading profile…',
     types: {
       adHoc: 'Ad Hoc',
       development: 'Development',
@@ -389,6 +390,7 @@ const en = {
       title: 'CLI / CI quick start',
       desc: 'Use a token issued above to publish builds locally or from GitHub Actions in one step.',
       shell: 'Shell / local terminal',
+      github: 'GitHub Actions',
     },
     modal: {
       issued: 'Upload token issued',
@@ -415,6 +417,7 @@ const en = {
     maxBuilds: 'Maximum builds to keep',
     maxBuildsHint: 'Use 0 for no limit. Older builds over the limit are deleted on save and after each upload.',
     webhook: {
+      url: 'Webhook URL',
       title: 'Webhook release notifications',
       desc: 'Each release sends a <code>build.published</code> JSON event to this URL.',
       secret: 'Signing secret (optional)',
@@ -422,6 +425,7 @@ const en = {
       secretKeep: 'Leave blank to keep the current secret',
       secretNew: 'When set, requests include the X-APDS-Signature header',
       clearSecret: 'Clear the configured signing secret on save',
+      testClearHint: 'Test delivery is unavailable while the secret is set to be cleared. Save first, then test.',
       testOk: 'Test delivery succeeded · HTTP {{status}} · {{ms}} ms',
     },
     saveMeta: 'Saving…',

@@ -24,7 +24,7 @@ DOCKER_IMAGE    ?= ghcr.io/tbxark/$(MODULE_NAME):${DOCKER_VER}
 DOCKER_FILE     ?= Dockerfile
 
 # ---------- Go Build Config ----------
-LD_FLAGS        ?= -X $(MODULE)/internal/config.BuildVersion=$(BUILD_VER)
+LD_FLAGS        ?= -X $(MODULE)/internal/config.BuildVersion=$(BUILD_VER) -X main.buildVersion=$(BUILD_VER)
 GO              ?= go
 GO_RUN          ?= CGO_ENABLED=0 $(GO) run -ldflags "$(LD_FLAGS)"
 GO_RUN_RACE     ?= CGO_ENABLED=1 $(GO) run -race -ldflags "$(LD_FLAGS)"
@@ -39,7 +39,6 @@ include codegen.versions
 BUF_CLI         ?= buf
 SWAG_CLI        ?= swag
 WIRE_CLI        ?= wire
-SPHERE_CLI      ?= sphere-cli
 GOLANGCI_LINT   ?= golangci-lint
 
 .PHONY: \
@@ -128,7 +127,7 @@ build/docker: ## Build docker image
 		-f $(DOCKER_FILE) \
 		--provenance=false \
 		--build-arg \
-		BUILD_VERSION=$(BUILD_VER)
+		BUILD_VERSION=$(BUILD_TAG)
 
 build/multi-docker: ## Build multi-arch docker image
 	docker buildx build \
@@ -138,7 +137,7 @@ build/multi-docker: ## Build multi-arch docker image
 		-f $(DOCKER_FILE) \
 		--push \
 		--provenance=false \
-		--build-arg BUILD_VERSION=$(BUILD_VER)
+		--build-arg BUILD_VERSION=$(BUILD_TAG)
 
 # ---------- Deploy ----------
 # Settings and secrets come from .env (see .env.example); override the file
@@ -147,7 +146,7 @@ deploy: ## Build and deploy to a remote host as a systemd user service (reads .e
 	./scripts/deploy.sh
 
 # ---------- Tools ----------
-run: ## Run the application
+run: ## Run the backend only (no embedded console; use web dev server)
 	$(GO_RUN) $(MODULE)/cmd/server
 
 run/race: ## Run the application with the race detector
@@ -184,8 +183,6 @@ check: ## Run dependency, lint, and test checks
 install: install/codegen ## Install pinned development tools (versions in codegen.versions)
 	$(GO_INSTALL) github.com/swaggo/swag/cmd/swag@$(SWAG_VERSION)
 	$(GO_INSTALL) github.com/golangci/golangci-lint/v2/cmd/golangci-lint@$(GOLANGCI_LINT_VERSION)
-	$(GO_INSTALL) github.com/go-sphere/sphere-cli@$(SPHERE_CLI_VERSION)
-	$(GO_INSTALL) github.com/go-sphere/protoc-gen-route@$(PROTOC_GEN_ROUTE_VERSION)
 
 install/codegen: ## Install the tools required to generate server code
 	$(GO_INSTALL) github.com/wireinject/wire/cmd/wire@$(WIRE_VERSION)

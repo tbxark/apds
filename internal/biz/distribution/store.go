@@ -3,9 +3,11 @@ package distribution
 import (
 	"bytes"
 	"context"
-	"hash/maphash"
 	"io"
+	"os"
 	"path"
+	"path/filepath"
+	"strings"
 	"sync"
 
 	"github.com/go-sphere/sphere/storage"
@@ -21,9 +23,46 @@ import (
 
 type ArtifactStore struct {
 	*local.Client
+	root  string
 	db    *ent.Client
-	seed  maphash.Seed
-	locks [256]sync.Mutex
+	locks keyedLocks
+}
+
+// keyedLocks hands out one mutex per key and forgets it once nobody holds or
+// awaits it, so operations on different uploads never wait for each other.
+type keyedLocks struct {
+	mu   sync.Mutex
+	held map[string]*keyedLock
+}
+
+type keyedLock struct {
+	sync.Mutex
+	refs int
+}
+
+// lock blocks until key is free and returns the function that releases it.
+func (k *keyedLocks) lock(key string) (unlock func()) {
+	k.mu.Lock()
+	l := k.held[key]
+	if l == nil {
+		if k.held == nil {
+			k.held = make(map[string]*keyedLock)
+		}
+		l = &keyedLock{}
+		k.held[key] = l
+	}
+	l.refs++
+	k.mu.Unlock()
+
+	l.Lock()
+	return func() {
+		l.Unlock()
+		k.mu.Lock()
+		if l.refs--; l.refs == 0 {
+			delete(k.held, key)
+		}
+		k.mu.Unlock()
+	}
 }
 
 func NewStore(conf config.Distribution, db *database.Handle) (*ArtifactStore, error) {
@@ -31,19 +70,33 @@ func NewStore(conf config.Distribution, db *database.Handle) (*ArtifactStore, er
 	if err != nil {
 		return nil, err
 	}
-	return &ArtifactStore{Client: client, db: db.Client, seed: maphash.MakeSeed()}, nil
+	root, err := filepath.Abs(conf.Storage.RootDir)
+	if err != nil {
+		return nil, err
+	}
+	return &ArtifactStore{Client: client, root: root, db: db.Client}, nil
+}
+
+// DeleteFile removes the file and then its builds/<upload id>/ directory once
+// it is empty; the package and its icon share one directory.
+func (s *ArtifactStore) DeleteFile(ctx context.Context, key string) error {
+	if err := s.Client.DeleteFile(ctx, key); err != nil {
+		return err
+	}
+	if dir := path.Dir(path.Clean(key)); dir != "." && dir != "/" && !strings.HasPrefix(dir, "..") {
+		_ = os.Remove(filepath.Join(s.root, filepath.FromSlash(dir))) // fails harmlessly while files remain
+	}
+	return nil
 }
 
 // Upload, finalization and deletion share a lock for each upload ID. This
 // keeps an in-flight PUT from publishing a file after its row was removed.
-func (s *ArtifactStore) lock(uploadID string) *sync.Mutex {
-	return &s.locks[maphash.String(s.seed, uploadID)%uint64(len(s.locks))]
+func (s *ArtifactStore) lock(uploadID string) (unlock func()) {
+	return s.locks.lock(uploadID)
 }
 
 func (s *ArtifactStore) UploadFile(ctx context.Context, reader io.Reader, key string) (string, error) {
-	lock := s.lock(path.Base(path.Dir(key)))
-	lock.Lock()
-	defer lock.Unlock()
+	defer s.lock(path.Base(path.Dir(key)))()
 
 	row, err := s.db.Build.Query().
 		Where(build.StorageKeyEQ(key), build.StatusEQ(build.StatusPending)).

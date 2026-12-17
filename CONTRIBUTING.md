@@ -14,10 +14,9 @@ make install
 make gen/all
 make gen/conf
 npm --prefix web ci --include=dev
-make gen/dts
 ```
 
-`make install` installs the pinned generator tools, `make gen/all` generates the Go code, and `make gen/conf` writes a `config.json` if you do not have one. In `config.json`, set `distribution.admin.password_hash` to the output of `go run ./cmd/apds hash-password`. The default username is `admin`.
+`make install` installs the pinned generator tools, `make gen/all` generates the Go code, and `make gen/conf` writes a `config.json` if you do not have one. In `config.json`, set `distribution.admin.password_hash` to the output of `go run ./cmd/apds hash-password`. The default username is `admin`. For local development also point `distribution.public_base_url`, `fileserver.put_base` and `fileserver.get_base` at `http://localhost:8899` (with the `/uploads` and `/files` suffixes), and set `api.http.address` to `127.0.0.1:8899`; the example's `apps.example.com` URLs would send console uploads to a host that is not yours.
 
 Start the Go server and Vite in separate terminals:
 

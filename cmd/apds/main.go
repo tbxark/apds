@@ -127,9 +127,16 @@ const rootExample = `  # Upload a build; the install link is printed on stdout
   # Generate the admin password hash for the server config
   apds hash-password --generate`
 
-// version reports the module version embedded by `go install ...@version`.
-// It deliberately avoids internal/config, which would link the whole server.
+// buildVersion is stamped by `make` through -ldflags "-X main.buildVersion=...".
+var buildVersion string
+
+// version reports the stamped build version, or else the module version
+// embedded by `go install ...@version`. It deliberately avoids internal/config,
+// which would link the whole server.
 func version() string {
+	if buildVersion != "" {
+		return buildVersion
+	}
 	if info, ok := debug.ReadBuildInfo(); ok && info.Main.Version != "" {
 		return info.Main.Version
 	}
@@ -176,6 +183,6 @@ func newRootCmd() *cobra.Command {
 	flags.StringVar(&g.config, "config", "", "JSON config file with \"server\" and \"token\" (env APDS_CONFIG; default ~/.config/apds/config.json)")
 	flags.BoolVar(&g.json, "json", false, "upload: print the build as JSON on stdout instead of the install URL")
 
-	root.AddCommand(newUploadCmd(g), newHashPasswordCmd())
+	root.AddCommand(newUploadCmd(g), newHashPasswordCmd(), newHealthCmd(g))
 	return root
 }

@@ -3,6 +3,7 @@ package distribution
 import (
 	"context"
 
+	"github.com/go-sphere/sphere/log"
 	"google.golang.org/protobuf/types/known/timestamppb"
 
 	distributionv1 "github.com/tbxark/apds/api/distribution/v1"
@@ -137,7 +138,11 @@ func (s *Service) DeleteBuild(ctx context.Context, req *distributionv1.DeleteBui
 func (s *Service) BatchDeleteBuilds(ctx context.Context, req *distributionv1.BatchDeleteBuildsRequest) (*distributionv1.BatchDeleteBuildsResponse, error) {
 	deleted, err := s.uc.BatchDelete(ctx, req.GetUploadIds())
 	if err != nil {
-		return nil, mapBuild(err)
+		if len(deleted) == 0 {
+			return nil, mapBuild(err)
+		}
+		// Report the builds that were removed; the caller compares against its request.
+		log.Warn("batch delete partially failed", log.Int("deleted", len(deleted)), log.Err(err))
 	}
 	return &distributionv1.BatchDeleteBuildsResponse{DeletedUploadIds: deleted}, nil
 }

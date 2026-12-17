@@ -10,6 +10,10 @@ import (
 	"unicode/utf8"
 )
 
+// Project download passwords use PBKDF2 rather than the bcrypt used for the
+// administrator (admin.go): they may be up to 128 characters, beyond bcrypt's
+// 72-byte limit, and are stored by the server only. The administrator hash is
+// an external format that lives in config and may come from other bcrypt tools.
 const passwordIterations = 600_000
 
 func ValidPassword(password string) bool {

@@ -19,6 +19,7 @@ import (
 	"github.com/tbxark/apds/internal/pkg/database/ent/build"
 	"github.com/tbxark/apds/internal/pkg/database/ent/project"
 	"github.com/tbxark/apds/internal/pkg/database/ent/token"
+	"github.com/tbxark/apds/internal/pkg/database/schema"
 )
 
 type CreateProjectInput struct {
@@ -49,13 +50,6 @@ type ProjectSummary struct {
 	LatestBuild    *ent.Build
 }
 
-func ProjectSlug(p *ent.Project) string {
-	if p == nil || p.Slug == nil {
-		return ""
-	}
-	return *p.Slug
-}
-
 func (u *Usecase) ProjectURL(slug string) string {
 	if slug == "" {
 		return ""
@@ -81,23 +75,6 @@ func (u *Usecase) ProjectBySlug(ctx context.Context, slug string) (*ent.Project,
 		return nil, ErrProjectNotFound
 	}
 	return p, err
-}
-
-func (u *Usecase) EnsureProjectSlugs(ctx context.Context) error {
-	rows, err := u.db.Project.Query().Where(project.SlugIsNil()).Order(project.ByID()).All(ctx)
-	if err != nil {
-		return err
-	}
-	for _, p := range rows {
-		slug, err := u.allocateSlug(ctx, "", p.Name, p.BundleID, string(p.Platform), p.ID)
-		if err != nil {
-			return err
-		}
-		if _, err := u.db.Project.UpdateOneID(p.ID).SetSlug(slug).Save(ctx); err != nil {
-			return err
-		}
-	}
-	return nil
 }
 
 func (u *Usecase) CreateProject(ctx context.Context, in CreateProjectInput) (*ent.Project, error) {
@@ -209,21 +186,36 @@ func (u *Usecase) ProjectSummaries(ctx context.Context, projects []*ent.Project)
 	for _, p := range projects {
 		ids = append(ids, p.ID)
 	}
-	rows, err := u.db.Build.Query().
+	var totals []struct {
+		ProjectID int64 `json:"project_id"`
+		Count     int64 `json:"n"`
+		Size      int64 `json:"size"`
+		Downloads int64 `json:"downloads"`
+		Latest    int64 `json:"latest"`
+	}
+	if err := u.db.Build.Query().
 		Where(build.ProjectIDIn(ids...), build.StatusEQ(build.StatusReady)).
-		Order(build.ByID(sql.OrderDesc())).
-		All(ctx)
+		GroupBy(build.FieldProjectID).
+		Aggregate(
+			ent.As(ent.Count(), "n"),
+			ent.As(ent.Sum(build.FieldFileSize), "size"),
+			ent.As(ent.Sum(build.FieldDownloadCount), "downloads"),
+			ent.As(ent.Max(build.FieldID), "latest"),
+		).Scan(ctx, &totals); err != nil {
+		return nil, err
+	}
+	latestIDs := make([]int64, 0, len(totals))
+	for _, t := range totals {
+		summaries[t.ProjectID] = ProjectSummary{BuildCount: t.Count, TotalFileSize: t.Size, TotalDownloads: t.Downloads}
+		latestIDs = append(latestIDs, t.Latest)
+	}
+	latest, err := u.db.Build.Query().Where(build.IDIn(latestIDs...)).All(ctx)
 	if err != nil {
 		return nil, err
 	}
-	for _, row := range rows {
+	for _, row := range latest {
 		s := summaries[row.ProjectID]
-		s.BuildCount++
-		s.TotalFileSize += row.FileSize
-		s.TotalDownloads += row.DownloadCount
-		if s.LatestBuild == nil {
-			s.LatestBuild = row
-		}
+		s.LatestBuild = row
 		summaries[row.ProjectID] = s
 	}
 	return summaries, nil
@@ -328,7 +320,7 @@ func (u *Usecase) ListRecentReadyBuildsByProject(ctx context.Context, projectID 
 	for _, row := range rows {
 		exists, err := u.store.IsFileExists(ctx, row.StorageKey)
 		if err != nil {
-			return nil, fmt.Errorf("%w: %v", ErrStorage, err)
+			return nil, err
 		}
 		if exists {
 			available = append(available, row)
@@ -392,7 +384,7 @@ func (u *Usecase) deleteOlderReadyBuilds(ctx context.Context, projectID int64, k
 func (u *Usecase) allocateSlug(ctx context.Context, requested, name, bundleID, platform string, excludeID int64) (string, error) {
 	req := strings.TrimSpace(strings.ToLower(requested))
 	if req != "" {
-		if !isValidSlug(req) {
+		if !schema.ValidSlug(req) {
 			return "", ErrInvalidParameter
 		}
 		q := u.db.Project.Query().Where(project.SlugEQ(req))
@@ -472,22 +464,6 @@ func trimSlug(s string, maxLen int) string {
 		return "app"
 	}
 	return s
-}
-
-func isValidSlug(s string) bool {
-	if len(s) < 1 || len(s) > 64 {
-		return false
-	}
-	if s[0] == '-' || s[len(s)-1] == '-' {
-		return false
-	}
-	for i := range len(s) {
-		c := s[i]
-		if (c < 'a' || c > 'z') && (c < '0' || c > '9') && c != '-' {
-			return false
-		}
-	}
-	return true
 }
 
 func validateWebhookTarget(raw string) error {

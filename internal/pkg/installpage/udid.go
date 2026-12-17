@@ -3,6 +3,8 @@ package installpage
 import (
 	"bytes"
 	"html/template"
+
+	"github.com/tbxark/apds/internal/pkg/udid"
 )
 
 func (r *Renderer) UDID(lang, id string, expired bool) ([]byte, error) {
@@ -17,7 +19,10 @@ func (r *Renderer) UDID(lang, id string, expired bool) ([]byte, error) {
 		Brand, URL, ID string
 		Expired        bool
 		QR             template.HTML
+		InstallMinutes int
+		KeepMinutes    int
 	}{
+		InstallMinutes: int(udid.InstallWindow.Minutes()), KeepMinutes: int(udid.ResultTTL.Minutes()),
 		Copy: copyForLang(lang), ZH: lang == "zh",
 		Brand: r.title, URL: r.udidURL, ID: id, Expired: expired, QR: qr,
 	})
@@ -77,15 +82,15 @@ const udidTemplate = `<!doctype html>
     <ol class="steps">
       {{if .ZH}}
       <li>在 iPhone 的 Safari 中打开本页，轻点下方按钮并允许下载。</li>
-      <li>在 8 分钟内打开「设置」→「已下载描述文件」，查看详情并轻点「安装」。</li>
+      <li>在 {{.InstallMinutes}} 分钟内打开「设置」→「已下载描述文件」，查看详情并轻点「安装」。</li>
       <li>返回 Safari，复制本机的 UDID。</li>
       {{else}}
       <li>Open this page in Safari on your iPhone and allow the download below.</li>
-      <li>Within 8 minutes, open Settings → Profile Downloaded. Review the profile and tap Install.</li>
+      <li>Within {{.InstallMinutes}} minutes, open Settings → Profile Downloaded. Review the profile and tap Install.</li>
       <li>Return to Safari and copy your UDID.</li>
       {{end}}
     </ol>
-    <div class="notice">{{if .ZH}}此描述文件未签名。仅在信任本站时安装。它只请求 UDID，服务器在首次查看后立即删除结果，未查看的结果最多保留 5 分钟。{{else}}This profile is unsigned. Install it only if you trust this site. It requests only your UDID. The server deletes the result on first view or after 5 minutes.{{end}}</div>
+    <div class="notice">{{if .ZH}}此描述文件未签名。仅在信任本站时安装。它只请求 UDID，服务器在首次查看后立即删除结果，未查看的结果最多保留 {{.KeepMinutes}} 分钟。{{else}}This profile is unsigned. Install it only if you trust this site. It requests only your UDID. The server deletes the result on first view or after {{.KeepMinutes}} minutes.{{end}}</div>
     <a class="install" href="{{.URL}}/profile.mobileconfig">{{if .ZH}}下载描述文件{{else}}Download profile{{end}}</a>
     {{else}}
     <p class="intro">{{if .ZH}}获取 UDID 需要 HTTPS。请联系管理员配置站点的 HTTPS 公网地址。{{else}}UDID lookup requires HTTPS. Ask the administrator to configure an HTTPS public URL.{{end}}</p>

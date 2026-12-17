@@ -152,7 +152,7 @@ message QuickCreateProjectInput {
   string name = 1 [(buf.validate.field).string.max_len = 100];
   // 可选自定义短链；留空自动生成。
   string slug = 2 [(buf.validate.field).string = {pattern: "^([a-z0-9](?:[a-z0-9-]{0,62}[a-z0-9])?)?$"}];
-  // 留空表示公开下载；非空时为 8 到 128 位下载密码。
+  // 留空表示公开下载；非空时为下载密码，最长 128 位，最短长度由业务层校验。
   string password = 3 [(buf.validate.field).string.max_len = 128];
 }
 
@@ -171,7 +171,6 @@ message FinalizeBuildUploadRequest {
 
 message FinalizeBuildUploadResponse {
   Build build = 1;
-  // 仅当 build.status 为 ready 时非空。
   string install_url = 2;
   // 所属项目摘要。
   UploadProject project = 3;
@@ -373,5 +372,16 @@ enum BuildError {
     status: 409
     reason: "DUPLICATE_SLUG"
     message: "A project already uses this short link slug"
+  }];
+  // 令牌无权操作该项目或该构建。
+  BUILD_ERROR_FORBIDDEN = 1013 [(sphere.errors.options) = {
+    status: 403
+    reason: "FORBIDDEN"
+    message: "Forbidden"
+  }];
+  BUILD_ERROR_PROJECT_NOT_FOUND = 1014 [(sphere.errors.options) = {
+    status: 404
+    reason: "PROJECT_NOT_FOUND"
+    message: "Project not found"
   }];
 }

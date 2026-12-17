@@ -26,13 +26,13 @@ import type {
 } from './api/swagger/Api'
 import {
   errorMessage, fileSize, formatDate, formatRelative, formatVersion,
-  pageSize, platformName, platforms, projectTabs, uploadSourceLabel,
+  maxKeepLatest, pageSize, passwordMaxLength, passwordMinLength, platformName, platforms, projectTabs, uploadSourceLabel,
 } from './console'
 import type { Project, ProjectTab } from './console'
 import { useToast } from './toast-context'
 import {
   AccessBadge, AppIcon, CodeBlock, ConfirmAction, CopyField, ErrorAlert,
-  ListState, LoadingState, Metrics, Modal, Pagination,
+  ListState, Metrics, Modal, Pagination,
 } from './ui'
 import { QRCodeBox, ShareModal } from './ShareLinks'
 import { useRequest, useSystemSettings } from './useRequest'
@@ -41,16 +41,15 @@ import UploadDialog from './UploadDialog'
 type ProjectProps = {
   project: Project
   client: Api<never>
-  onRefreshProjects: () => void
 }
+
+type RefreshProps = ProjectProps & { onRefreshProjects: () => void }
 
 const tabIcons = { builds: Boxes, tokens: KeyRound, settings: Settings2 }
 
-// Bounds mirror keep_latest validation in proto/distribution/v1/project.proto.
 const defaultKeepLatest = 10
-const maxKeepLatest = 1000
 
-interface DetailProps extends ProjectProps {
+interface DetailProps extends RefreshProps {
   tab: ProjectTab
   onChanged: (project: Project) => void
   onDeleted: () => void
@@ -166,11 +165,7 @@ export default function ProjectDetail({
           />
         </TabsContent>
         <TabsContent value="tokens">
-          <Tokens
-            project={project}
-            client={client}
-            onRefreshProjects={onRefreshProjects}
-          />
+          <Tokens project={project} client={client} />
         </TabsContent>
         <TabsContent value="settings">
           <ProjectSettings
@@ -239,7 +234,7 @@ function Builds({
   client,
   revision,
   onRefreshProjects,
-}: ProjectProps & { revision: number }) {
+}: RefreshProps & { revision: number }) {
   const { t } = useTranslation()
   const [page, setPage] = useState(0)
   const [query, setQuery] = useState('')
@@ -624,14 +619,23 @@ function BuildDetailModal({
   const [error, setError] = useState('')
   const [savedNotice, setSavedNotice] = useState(false)
   const [provision, setProvision] = useState<Distributionv1ProvisionProfile>()
+  const [provisionError, setProvisionError] = useState('')
   const isReadyIOS = build?.platform === platforms.ios && build.status === Distributionv1BuildStatus.BuildStatusBUILDSTATUSREADY
 
   useEffect(() => {
     if (!uploadId || !isReadyIOS) return
     let cancelled = false
     client.v1.buildsProvisionList(uploadId)
-      .then(({ data }) => { if (!cancelled) setProvision(data.data?.provision) })
-      .catch(() => { if (!cancelled) setProvision(undefined) })
+      .then(({ data }) => {
+        if (cancelled) return
+        setProvision(data.data?.provision)
+        setProvisionError('')
+      })
+      .catch((err: unknown) => {
+        if (cancelled) return
+        setProvision(undefined)
+        setProvisionError(errorMessage(err))
+      })
     return () => { cancelled = true }
   }, [client, uploadId, isReadyIOS])
 
@@ -690,6 +694,7 @@ function BuildDetailModal({
         </dl>
 
         {provision ? <ProvisionPanel provision={provision} /> : null}
+        {provisionError ? <ErrorAlert message={t('provision.loadFailed', { message: provisionError })} /> : null}
 
         {entry.install_url ? (
           <div className="flex flex-col items-center gap-4 rounded-xl border bg-muted/25 p-4 sm:flex-row">
@@ -744,8 +749,8 @@ function Tokens({ project, client }: ProjectProps) {
   const [error, setError] = useState('')
   const { notify } = useToast()
 
-  const [configRevision, reloadConfig] = useState(0)
-  const settings = useSystemSettings(client, configRevision)
+  // Only supplies public_base_url for the snippets; the page falls back to this origin when it is unavailable.
+  const settings = useSystemSettings(client)
   const serverUrl = settings.data?.public_base_url || window.location.origin
   const ext = project.platform === platforms.ios ? 'App.ipa' : 'App.apk'
 
@@ -801,7 +806,7 @@ function Tokens({ project, client }: ProjectProps) {
   const cliSnippet = (tokenValue: string) =>
     `APDS_SERVER="${serverUrl}" \\\nAPDS_TOKEN="${tokenValue}" \\\napds upload --notes "Release build" ./path/to/${ext}`
 
-  const ghActionsSnippet = `- name: Upload build to APDS\n  env:\n    APDS_SERVER: ${serverUrl}\n    APDS_TOKEN: \${{ secrets.APDS_TOKEN }}\n  run: apds upload --notes "\${{ github.event.head_commit.message }}" ./dist/${ext}`
+  const ghActionsSnippet = `- name: Upload build to APDS\n  env:\n    APDS_SERVER: ${serverUrl}\n    APDS_TOKEN: \${{ secrets.APDS_TOKEN }}\n    APDS_NOTES: \${{ github.event.head_commit.message }}\n  run: apds upload --notes "$APDS_NOTES" ./dist/${ext}`
 
   return (
     <div className="flex min-w-0 flex-col gap-5">
@@ -875,16 +880,10 @@ function Tokens({ project, client }: ProjectProps) {
           </CardTitle>
           <CardDescription>{t('tokens.cli.desc')}</CardDescription>
         </CardHeader>
-        {settings.error ? (
-          <CardContent><ErrorAlert message={settings.error} retry={() => reloadConfig(value => value + 1)} /></CardContent>
-        ) : settings.loading ? (
-          <LoadingState label={t('settings.loading')} />
-        ) : (
-          <CardContent className="grid gap-3 lg:grid-cols-2">
-            <CodeBlock label={t('tokens.cli.shell')} code={cliSnippet('<YOUR_PROJECT_TOKEN>')} />
-            <CodeBlock label="GitHub Actions" code={ghActionsSnippet} />
-          </CardContent>
-        )}
+        <CardContent className="grid gap-3 lg:grid-cols-2">
+          <CodeBlock label={t('tokens.cli.shell')} code={cliSnippet('<YOUR_PROJECT_TOKEN>')} />
+          <CodeBlock label={t('tokens.cli.github')} code={ghActionsSnippet} />
+        </CardContent>
       </Card>
 
       {issuing ? (
@@ -898,7 +897,7 @@ function Tokens({ project, client }: ProjectProps) {
           {secret ? (
             <div className="grid gap-4">
               <CopyField label={t('tokens.secretLabel')} value={secret} />
-              {settings.data ? <CodeBlock label={t('tokens.cliCommand')} code={cliSnippet(secret)} /> : null}
+              <CodeBlock label={t('tokens.cliCommand')} code={cliSnippet(secret)} />
               <DialogFooter><Button onClick={close}>{t('common.done')}</Button></DialogFooter>
             </div>
           ) : (
@@ -1092,7 +1091,7 @@ function ProjectSettings({
                 aria-describedby="retention-hint"
                 type="number"
                 min={0}
-                max={1000}
+                max={maxKeepLatest}
                 value={maxBuilds}
                 onChange={e => setMaxBuilds(e.target.value)}
                 className="sm:w-24 sm:shrink-0"
@@ -1109,7 +1108,7 @@ function ProjectSettings({
           </CardHeader>
           <CardContent className="grid grid-cols-1 gap-4">
             <div className="grid gap-2">
-              <Label htmlFor="webhook-url">Webhook URL</Label>
+              <Label htmlFor="webhook-url">{t('psettings.webhook.url')}</Label>
               <Input
                 id="webhook-url"
                 type="url"
@@ -1151,6 +1150,7 @@ function ProjectSettings({
                   {t('psettings.webhook.clearSecret')}
                 </label>
               ) : null}
+              {clearSecret ? <p className="text-xs text-muted-foreground">{t('psettings.webhook.testClearHint')}</p> : null}
             </div>
 
             {webhookResult ? (
@@ -1177,7 +1177,7 @@ function ProjectSettings({
               <Button
                 type="button"
                 variant="outline"
-                disabled={testingWebhook || !webhookUrl.trim()}
+                disabled={testingWebhook || clearSecret || !webhookUrl.trim()}
                 onClick={testWebhook}
               >
                 {testingWebhook ? <Loader2 className="motion-safe:animate-spin" /> : <Send />}
@@ -1225,7 +1225,7 @@ function ProjectSettings({
               {locked ? (
                 <div className="grid gap-2 sm:max-w-sm">
                   <Label htmlFor="download-password">{project.password_protected ? t('psettings.access.newPassword') : t('form.password')}</Label>
-                  <Input id="download-password" name="password" type="password" autoComplete="new-password" required minLength={8} maxLength={128} placeholder={t('form.passwordPlaceholder')} />
+                  <Input id="download-password" name="password" type="password" autoComplete="new-password" required minLength={passwordMinLength} maxLength={passwordMaxLength} placeholder={t('form.passwordPlaceholder')} />
                 </div>
               ) : null}
               {accessError ? <ErrorAlert message={accessError} /> : null}

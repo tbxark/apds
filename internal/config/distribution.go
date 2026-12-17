@@ -16,7 +16,6 @@ import (
 
 const (
 	defaultMaxUploadBytes int64 = 512 << 20
-	defaultReadTimeout          = 300
 )
 
 // Distribution is the app-distribution service configuration.
@@ -47,10 +46,21 @@ type AdminConfig struct {
 	Username     string       `json:"username" yaml:"username"`
 	PasswordHash string       `json:"password_hash" yaml:"password_hash"`
 	GitHub       GitHubConfig `json:"github" yaml:"github"`
+}
 
-	// Password is no longer accepted; it is kept so that a stale config fails
-	// loudly instead of silently turning password sign-in off.
-	Password string `json:"password,omitempty" yaml:"password,omitempty"`
+func (a *AdminConfig) validate() error {
+	if a.PasswordHash != "" {
+		if strings.TrimSpace(a.Username) == "" {
+			return fmt.Errorf("username must not be empty")
+		}
+		if err := access.ValidAdminHash(a.PasswordHash); err != nil {
+			return fmt.Errorf("password_hash: %w", err)
+		}
+	}
+	if err := a.GitHub.validate(); err != nil {
+		return fmt.Errorf("github: %w", err)
+	}
+	return nil
 }
 
 // GitHubConfig is a GitHub OAuth app. Only the listed GitHub users may sign in.
@@ -164,30 +174,28 @@ func (d *Distribution) validate(http httpsrv.Options) error {
 		return fmt.Errorf("upload.max_bytes: %d exceeds effective api.http.max_body_bytes %d", d.Upload.MaxBytes, body)
 	}
 	const maxDurationSeconds = int64(1<<63-1) / int64(time.Second)
-	if read := int64(http.ReadTimeoutSeconds); read >= 0 && (read < 60 || read > maxDurationSeconds) {
-		return fmt.Errorf("api.http.read_timeout_seconds: %d is outside 60..%d", read, maxDurationSeconds)
+	// 0 selects the server default and a negative value disables the limit.
+	// Uploads are not bound by it; they only need to keep sending.
+	if read := int64(http.ReadTimeoutSeconds); read > 0 && (read < 5 || read > maxDurationSeconds) {
+		return fmt.Errorf("api.http.read_timeout_seconds: %d is outside 5..%d", read, maxDurationSeconds)
 	}
 	if ttl := int64(d.FileServer.KeyTTLSeconds); ttl <= 0 || ttl > maxDurationSeconds-60 {
 		return fmt.Errorf("fileserver.key_ttl_seconds: must be between 1 and %d", maxDurationSeconds-60)
+	}
+	// The TTL also bounds the manual sweep, so it is checked even when the
+	// periodic sweep is off.
+	// A pending upload must outlive its grant, or a still-valid grant could be swept.
+	minPending := int64(d.FileServer.KeyTTLSeconds) + 60
+	if ttl := int64(d.Sweep.PendingTTLSeconds); ttl < minPending || ttl > maxDurationSeconds {
+		return fmt.Errorf("sweep.pending_ttl_seconds: must be between fileserver.key_ttl_seconds + 60 (%d) and %d", minPending, maxDurationSeconds)
 	}
 	if d.Sweep.Enabled {
 		if interval := int64(d.Sweep.IntervalSeconds); interval <= 0 || interval > maxDurationSeconds {
 			return fmt.Errorf("sweep.interval_seconds: must be between 1 and %d", maxDurationSeconds)
 		}
-		if ttl := int64(d.Sweep.PendingTTLSeconds); ttl < 60 || ttl > maxDurationSeconds {
-			return fmt.Errorf("sweep.pending_ttl_seconds: must be between 60 and %d", maxDurationSeconds)
-		}
 	}
-	if d.Admin.Password != "" {
-		return fmt.Errorf("admin.password is no longer supported: run `apds hash-password` and set admin.password_hash instead")
-	}
-	if hash := d.Admin.PasswordHash; hash != "" {
-		if err := access.ValidAdminHash(hash); err != nil {
-			return fmt.Errorf("admin.password_hash: %w", err)
-		}
-	}
-	if err := d.Admin.GitHub.validate(); err != nil {
-		return fmt.Errorf("admin.github: %w", err)
+	if err := d.Admin.validate(); err != nil {
+		return fmt.Errorf("admin: %w", err)
 	}
 	d.InstallPage.Title = strings.TrimSpace(d.InstallPage.Title)
 	if n := utf8.RuneCountInString(d.InstallPage.Title); n < 1 || n > 200 {

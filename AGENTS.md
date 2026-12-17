@@ -2,7 +2,7 @@
 
 ## Project Structure
 
-APDS distributes iOS and Android builds. The Go server starts in `cmd/server/` and the CLI lives in `cmd/apds/`. HTTP routes are mounted in `internal/server/`. Distribution handlers live in `internal/service/distribution/`, with business logic in `internal/biz/distribution/`. Ent schemas are in `internal/pkg/database/schema/`, and protobuf contracts are in `proto/<domain>/v1/`. The React console lives in `web/src/`, with imported assets in `web/src/assets/` and static files in `web/public/`. Go tests sit alongside the code they cover.
+APDS distributes iOS and Android builds. The Go server starts in `cmd/server/` and the CLI lives in `cmd/apds/`. HTTP routes are mounted in `internal/server/`. Distribution handlers live in `internal/service/distribution/`, with business logic in `internal/biz/distribution/`. Ent schemas are in `internal/pkg/database/schema/`, and protobuf contracts are in `proto/<domain>/v1/`. The React console lives in `web/src/`, with static files in `web/public/`. Go tests sit alongside the code they cover.
 
 ## Build and Local Development
 
@@ -12,7 +12,7 @@ APDS distributes iOS and Android builds. The Go server starts in `cmd/server/` a
 
 ## Coding Style and Generation
 
-Run `make fmt` for Go and protobuf formatting. Use Go's standard tab indentation and match the console's two-space TypeScript indentation. Run `npm --prefix web run lint` for Oxlint. Check `.sphere/layout.json` before changing scaffold files. Edit source contracts and schemas, then regenerate their outputs. After distribution API changes, run `make gen/dts` to refresh the TypeScript client. Run `make codegen-check` and refresh `codegen.sha256` with `make codegen-baseline` when protobuf output changes intentionally.
+Run `make fmt` for Go and protobuf formatting. Use Go's standard tab indentation and match the console's two-space TypeScript indentation. Run `npm --prefix web run lint` for Oxlint. Edit source contracts and schemas, then regenerate their outputs. After distribution API changes, run `make gen/dts` to refresh the TypeScript client. Run `make codegen-check` and refresh `codegen.sha256` with `make codegen-baseline` when protobuf output changes intentionally.
 
 ## Testing
 

@@ -13,9 +13,11 @@ type Result<T> = {
 }
 
 // A changed loader (page, filters or project) must never expose the previous response.
+// A changed revision is a refresh of the same request: keep the stale data on screen while it reloads.
 export function useRequest<T>(load: Loader<T> | undefined, revision = 0) {
   const [result, setResult] = useState<Result<T>>()
-  const current = result && result.load === load && result.revision === revision ? result : undefined
+  const current = result && result.load === load ? result : undefined
+  const fresh = current?.revision === revision
 
   useEffect(() => {
     if (!load) return
@@ -29,7 +31,7 @@ export function useRequest<T>(load: Loader<T> | undefined, revision = 0) {
     return () => controller.abort()
   }, [load, revision])
 
-  return { data: current?.data, error: current?.error, loading: !!load && !current }
+  return { data: current?.data, error: fresh ? current.error : undefined, loading: !!load && !fresh }
 }
 
 export function useOverview(client: Api<never>, revision: number, enabled = true) {

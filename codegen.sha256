@@ -1,15 +1,12 @@
 # module github.com/tbxark/apds
-5383f4db41cd76a2c78c4d3d0ed8ce4329ee40e54a3684289ea8dd3e015c553c  api/distribution/v1/build.errors.pb.go
-6cca7027126e7d007fad5564e965dec8409becfa2c3f974e138518756206f8f1  api/distribution/v1/build.pb.go
+41e1eb56ad13b4ea5b868bbb92efddf13bbb9f2b9b1d7b9e8da29ca744442ccb  api/distribution/v1/build.errors.pb.go
+2c5cacb2d40f0b47253e6402c997f9900725df911d8f460b5abb9aa26ed4222c  api/distribution/v1/build.pb.go
 398291d12add908a9beae3117e8b0407a0978a12c46a12c0d7330e98ec69fc38  api/distribution/v1/build.sphere.pb.go
-016e08679ba75bdbe1787b1e3cc8745ba17db109e314a54dd93140a054f1ae36  api/distribution/v1/bundle.errors.pb.go
-4f6f75e6321d5b5d57262ca92015b74872d25c2938a32f3ab19fdaf3efc6ab57  api/distribution/v1/bundle.pb.go
-e40e7882772e56e3d922b1c01f96ab9155a689c04f415e9bf79baedcb72a3c76  api/distribution/v1/bundle.sphere.pb.go
 882617a406e5a63950bffc9b60891df33e7b78eed0802a51b19c2007e4c26b0f  api/distribution/v1/project.errors.pb.go
 94ae517bd2d686df400caf8655078eaa1315f5bede4db3310c0a597b8f125b0b  api/distribution/v1/project.pb.go
 be930cb69ce5d3514e5a2d7f1c2c3af7f578a03dca2d143dfbaafeb4f33513c7  api/distribution/v1/project.sphere.pb.go
 af02001c6938c828dcc3db1ed4f540fc3339523460a9981c5a807ea0a9c97ba0  api/distribution/v1/system.pb.go
 740da407d4f91e6a51ae0d369dadb1ed1848f56ef9e9b4f6211f6896a3253a27  api/distribution/v1/system.sphere.pb.go
 f5971f43ec18d6321511af31d1d3c0a16562451361bd47851d4c3127c7a18c71  api/distribution/v1/token.errors.pb.go
-c7793c94d27c1fb83bf951bad7c601740cb02f2283489c70d8a12c7ac46bdb42  api/distribution/v1/token.pb.go
+0a1f0a8b60be8114ee2145cd093435fff050a6f47c52898ab50c8b96bbea0b6c  api/distribution/v1/token.pb.go
 8d29a4ac5275d1b10c2dd0940f21d079672ab49fcb00800431ce996bcd7cb6e0  api/distribution/v1/token.sphere.pb.go

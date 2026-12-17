@@ -78,17 +78,17 @@ func (u *Usecase) createStagedUpload(ctx context.Context, fileName string) (Uplo
 		Dir:      uploadID,
 	})
 	if err != nil {
-		return UploadGrant{}, fmt.Errorf("%w: %v", ErrStorage, err)
+		return UploadGrant{}, err
 	}
 	if auth.File.Key != key {
-		return UploadGrant{}, fmt.Errorf("%w: storage key %q", ErrStorage, auth.File.Key)
+		return UploadGrant{}, fmt.Errorf("unexpected storage key %q", auth.File.Key)
 	}
 	if _, err := u.db.StagedUpload.Create().
 		SetUploadID(uploadID).
 		SetPlatform(platform).
 		SetStorageKey(key).
 		Save(ctx); err != nil {
-		return UploadGrant{}, fmt.Errorf("%w: %v", ErrStorage, err)
+		return UploadGrant{}, err
 	}
 	log.Info("staged upload authorized", log.String("upload_id", uploadID), log.String("platform", string(platform)))
 	return UploadGrant{
@@ -108,9 +108,7 @@ func (u *Usecase) InspectStagedUpload(ctx context.Context, uploadID string) (Ins
 		return InspectResult{}, ErrForbidden
 	}
 
-	lock := u.store.lock(uploadID)
-	lock.Lock()
-	defer lock.Unlock()
+	defer u.store.lock(uploadID)()
 
 	row, err := u.stagedByUploadID(ctx, uploadID)
 	if err != nil {
@@ -162,9 +160,7 @@ func (u *Usecase) CancelStagedUpload(ctx context.Context, uploadID string) error
 		return ErrForbidden
 	}
 
-	lock := u.store.lock(uploadID)
-	lock.Lock()
-	defer lock.Unlock()
+	defer u.store.lock(uploadID)()
 
 	row, err := u.stagedByUploadID(ctx, uploadID)
 	if errors.Is(err, ErrBuildNotFound) {
@@ -189,7 +185,7 @@ func (u *Usecase) finalizeStagedLocked(ctx context.Context, row *ent.StagedUploa
 
 	exists, err := u.store.IsFileExists(ctx, parsedRow.StorageKey)
 	if err != nil {
-		return nil, nil, false, fmt.Errorf("%w: %v", ErrStorage, err)
+		return nil, nil, false, err
 	}
 	if !exists {
 		if time.Since(time.Unix(parsedRow.CreatedAt, 0)) > time.Duration(u.conf.FileServer.KeyTTLSeconds)*time.Second+uploadGrace {
@@ -261,7 +257,7 @@ func (u *Usecase) ensureStagedParsedLocked(ctx context.Context, row *ent.StagedU
 		return nil, nil, ErrUploadNotReady
 	}
 	if err != nil {
-		return nil, nil, fmt.Errorf("%w: %v", ErrStorage, err)
+		return nil, nil, err
 	}
 	defer func() {
 		if file.Reader != nil {
@@ -276,7 +272,7 @@ func (u *Usecase) ensureStagedParsedLocked(ctx context.Context, row *ent.StagedU
 	}
 	reader, ok := file.Reader.(io.ReaderAt)
 	if !ok {
-		return nil, nil, fmt.Errorf("%w: local package reader does not support random access", ErrStorage)
+		return nil, nil, errors.New("local package reader does not support random access")
 	}
 	parsed, err := u.parsePackage(ctx, reader, file.Size, build.Platform(row.Platform))
 	if err != nil {
@@ -311,21 +307,17 @@ func (u *Usecase) ensureStagedParsedLocked(ctx context.Context, row *ent.StagedU
 		SetFileSize(file.Size).
 		Save(ctx)
 	if err != nil {
-		return nil, nil, fmt.Errorf("%w: %v", ErrStorage, err)
+		return nil, nil, err
 	}
 	return saved, parsed.IconPNG, nil
 }
 
-func (u *Usecase) commitStagedBuild(ctx context.Context, staged *ent.StagedUpload, p *ent.Project, notes string) (*ent.Build, error) {
-	tx, err := u.db.Tx(ctx)
-	if err != nil {
-		return nil, fmt.Errorf("%w: %v", ErrStorage, err)
-	}
-	defer func() { _ = tx.Rollback() }()
-
+// createReadyBuild publishes a staged upload as a ready build of projectID and
+// removes the staged row, all inside tx.
+func createReadyBuild(ctx context.Context, tx *ent.Tx, staged *ent.StagedUpload, projectID int64, notes string) (*ent.Build, error) {
 	saved, err := tx.Build.Create().
 		SetUploadID(staged.UploadID).
-		SetProjectID(p.ID).
+		SetProjectID(projectID).
 		SetUploadTokenID(0).
 		SetPlatform(build.Platform(staged.Platform)).
 		SetStatus(build.StatusReady).
@@ -344,13 +336,27 @@ func (u *Usecase) commitStagedBuild(ctx context.Context, staged *ent.StagedUploa
 		if ent.IsValidationError(err) {
 			return nil, ErrInvalidParameter
 		}
-		return nil, fmt.Errorf("%w: %v", ErrStorage, err)
+		return nil, err
 	}
 	if err := tx.StagedUpload.DeleteOneID(staged.ID).Exec(ctx); err != nil {
-		return nil, fmt.Errorf("%w: %v", ErrStorage, err)
+		return nil, err
+	}
+	return saved, nil
+}
+
+func (u *Usecase) commitStagedBuild(ctx context.Context, staged *ent.StagedUpload, p *ent.Project, notes string) (*ent.Build, error) {
+	tx, err := u.db.Tx(ctx)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = tx.Rollback() }()
+
+	saved, err := createReadyBuild(ctx, tx, staged, p.ID, notes)
+	if err != nil {
+		return nil, err
 	}
 	if err := tx.Commit(); err != nil {
-		return nil, fmt.Errorf("%w: %v", ErrStorage, err)
+		return nil, err
 	}
 	log.Info("staged upload finalized",
 		log.String("upload_id", saved.UploadID),
@@ -364,7 +370,7 @@ func (u *Usecase) commitStagedBuild(ctx context.Context, staged *ent.StagedUploa
 func (u *Usecase) commitStagedProjectAndBuild(ctx context.Context, staged *ent.StagedUpload, name, slug, passwordHash, notes string) (*ent.Build, *ent.Project, error) {
 	tx, err := u.db.Tx(ctx)
 	if err != nil {
-		return nil, nil, fmt.Errorf("%w: %v", ErrStorage, err)
+		return nil, nil, err
 	}
 	defer func() { _ = tx.Rollback() }()
 
@@ -381,7 +387,7 @@ func (u *Usecase) commitStagedProjectAndBuild(ctx context.Context, staged *ent.S
 		return nil, nil, ErrInvalidParameter
 	}
 	if ent.IsConstraintError(err) {
-		dupBundle, _ := u.db.Project.Query().
+		dupBundle, _ := tx.Project.Query().
 			Where(project.PlatformEQ(project.Platform(staged.Platform)), project.BundleIDEQ(staged.BundleID)).
 			Exist(ctx)
 		if dupBundle {
@@ -390,37 +396,15 @@ func (u *Usecase) commitStagedProjectAndBuild(ctx context.Context, staged *ent.S
 		return nil, nil, ErrDuplicateSlug
 	}
 	if err != nil {
-		return nil, nil, fmt.Errorf("%w: %v", ErrStorage, err)
+		return nil, nil, err
 	}
 
-	saved, err := tx.Build.Create().
-		SetUploadID(staged.UploadID).
-		SetProjectID(p.ID).
-		SetUploadTokenID(0).
-		SetPlatform(build.Platform(staged.Platform)).
-		SetStatus(build.StatusReady).
-		SetStorageKey(staged.StorageKey).
-		SetAppTitle(staged.AppTitle).
-		SetBundleID(staged.BundleID).
-		SetBundleVersion(staged.BundleVersion).
-		SetBuildNumber(staged.BuildNumber).
-		SetReleaseNotes(notes).
-		SetIconKey(staged.IconKey).
-		SetProvision(staged.Provision).
-		SetFileSize(staged.FileSize).
-		SetReadyAt(time.Now().Unix()).
-		Save(ctx)
+	saved, err := createReadyBuild(ctx, tx, staged, p.ID, notes)
 	if err != nil {
-		if ent.IsValidationError(err) {
-			return nil, nil, ErrInvalidParameter
-		}
-		return nil, nil, fmt.Errorf("%w: %v", ErrStorage, err)
-	}
-	if err := tx.StagedUpload.DeleteOneID(staged.ID).Exec(ctx); err != nil {
-		return nil, nil, fmt.Errorf("%w: %v", ErrStorage, err)
+		return nil, nil, err
 	}
 	if err := tx.Commit(); err != nil {
-		return nil, nil, fmt.Errorf("%w: %v", ErrStorage, err)
+		return nil, nil, err
 	}
 	log.Info("staged upload created project and finalized",
 		log.String("upload_id", saved.UploadID),
@@ -439,7 +423,7 @@ func (u *Usecase) projectByPlatformBundle(ctx context.Context, platform project.
 		return nil, nil
 	}
 	if err != nil {
-		return nil, fmt.Errorf("%w: %v", ErrStorage, err)
+		return nil, err
 	}
 	return p, nil
 }
@@ -450,14 +434,14 @@ func (u *Usecase) stagedByUploadID(ctx context.Context, uploadID string) (*ent.S
 		return nil, ErrBuildNotFound
 	}
 	if err != nil {
-		return nil, fmt.Errorf("%w: %v", ErrStorage, err)
+		return nil, err
 	}
 	return row, nil
 }
 
 func (u *Usecase) deleteStagedUpload(ctx context.Context, row *ent.StagedUpload) error {
 	if err := u.store.DeleteFile(ctx, row.StorageKey); err != nil && !errors.Is(err, storageerr.ErrNotFound) {
-		return fmt.Errorf("%w: %v", ErrStorage, err)
+		return err
 	}
 	if row.IconKey != "" {
 		if err := u.store.DeleteIcon(ctx, row.IconKey); err != nil && !errors.Is(err, storageerr.ErrNotFound) {
@@ -468,7 +452,7 @@ func (u *Usecase) deleteStagedUpload(ctx context.Context, row *ent.StagedUpload)
 	defer cancel()
 	if err := u.db.StagedUpload.DeleteOneID(row.ID).Exec(cleanup); err != nil && !ent.IsNotFound(err) {
 		log.Error("staged upload row delete failed after artifact removal", log.String("upload_id", row.UploadID), log.Err(err))
-		return fmt.Errorf("%w: %v", ErrStorage, err)
+		return err
 	}
 	log.Info("staged upload deleted", log.String("upload_id", row.UploadID))
 	return nil

@@ -7,6 +7,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"fmt"
 	"image"
 	"image/color"
 	"image/png"
@@ -17,6 +18,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 )
@@ -64,6 +66,98 @@ func TestManualBuildCleanup(t *testing.T) {
 		RemovedCount int64 `json:"removed_count"`
 	}](t, resp).RemovedCount; removed != 0 {
 		t.Fatalf("repeat removed_count = %d, want 0", removed)
+	}
+}
+
+// Several quick uploads of the same new app finalize at once. One creates the
+// project; the others hit the unique constraint and must get a conflict
+// instead of hanging on the single-connection database pool.
+func TestConcurrentQuickFinalizeOfSameAppConflicts(t *testing.T) {
+	base, stop := startServer(t, t.TempDir())
+	defer stop()
+	admin := browser(t)
+	assertHTTP(t, admin, "POST", base+"/auth/login", adminLogin, 204)
+	ipa := filepath.Join(t.TempDir(), "Demo.ipa")
+	writeIPAWithIcon(t, ipa, "1.0.0", "101")
+	body, err := os.ReadFile(ipa)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ids := make([]string, 8)
+	for i := range ids {
+		grant := createUpload(t, admin, base, "", "Demo.ipa", nil)
+		request(t, http.DefaultClient, "PUT", grant.URL, string(body), 200, map[string]string{"Content-Type": "application/octet-stream"})
+		ids[i] = grant.ID
+	}
+	statuses := make([]int, len(ids))
+	var wg sync.WaitGroup
+	for i, id := range ids {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			payload := jsonBody(t, map[string]any{
+				"expect_new_project": true,
+				"create_project":     map[string]string{"name": "Demo", "slug": fmt.Sprintf("demo-%d", i)},
+			})
+			req, _ := http.NewRequest("POST", base+"/v1/builds/uploads/"+id+"/finalize", strings.NewReader(payload))
+			req.Header.Set("Content-Type", "application/json")
+			resp, err := admin.Do(req)
+			if err != nil {
+				statuses[i] = -1
+				return
+			}
+			_ = resp.Body.Close()
+			statuses[i] = resp.StatusCode
+		}()
+	}
+	wg.Wait()
+	ok, conflict := 0, 0
+	for _, s := range statuses {
+		switch s {
+		case 200:
+			ok++
+		case 409:
+			conflict++
+		}
+	}
+	if ok != 1 || conflict != len(ids)-1 {
+		t.Fatalf("finalize statuses = %v, want one 200 and the rest 409", statuses)
+	}
+}
+
+func TestHealthCommand(t *testing.T) {
+	t.Setenv("APDS_SERVER", "")
+	base, stop := startServer(t, t.TempDir())
+	var stdout, stderr bytes.Buffer
+	if code := run([]string{"health", "--server", base}, &stdout, &stderr); code != exitOK || strings.TrimSpace(stdout.String()) != "ok" {
+		t.Fatalf("health exit = %d, stdout %q, stderr %q", code, stdout.String(), stderr.String())
+	}
+	stop()
+	if code := run([]string{"health", "--server", base}, &bytes.Buffer{}, &bytes.Buffer{}); code != exitFail {
+		t.Fatalf("health against a stopped server exit = %d, want %d", code, exitFail)
+	}
+	if code := run([]string{"health"}, &bytes.Buffer{}, &bytes.Buffer{}); code != exitUsage {
+		t.Fatalf("health without a server exit = %d, want %d", code, exitUsage)
+	}
+}
+
+func TestDeletingBuildRemovesItsStorageDirectory(t *testing.T) {
+	dir := t.TempDir()
+	base, stop := startServer(t, dir)
+	defer stop()
+	admin := browser(t)
+	assertHTTP(t, admin, "POST", base+"/auth/login", adminLogin, 204)
+	project := createProject(t, admin, base, "Demo iOS", 1, "com.example.demo", "")
+	ipa := filepath.Join(t.TempDir(), "Demo.ipa")
+	writeIPAWithIcon(t, ipa, "1.0.0", "101")
+	install := adminUpload(t, admin, base, project, ipa)
+	buildDir := filepath.Join(dir, "uploads", "builds", filepath.Base(install))
+	if entries, err := os.ReadDir(buildDir); err != nil || len(entries) == 0 {
+		t.Fatalf("build directory %s = %v, %v; want files", buildDir, entries, err)
+	}
+	assertHTTP(t, admin, "DELETE", base+"/v1/builds/"+filepath.Base(install), "", 200)
+	if _, err := os.Stat(buildDir); !os.IsNotExist(err) {
+		t.Fatalf("build directory still exists after delete: %v", err)
 	}
 }
 

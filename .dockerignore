@@ -2,13 +2,10 @@
 /.git
 /.vscode
 /build
-/db
 /var
 /api
 /internal/pkg/database/ent
-/app-distribution-server
 /swagger
-/devops
 /config.json
 /config.deploy.json
 /.env
@@ -20,3 +17,10 @@
 /web/dist
 /web/.env.local
 /web/.env.*.local
+/.agents
+/.claude
+/.grok
+/.zcode
+/.commandcode
+/.playwright-cli
+/skills-lock.json
