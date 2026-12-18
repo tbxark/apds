@@ -49,6 +49,51 @@ func TestNewConfigMergesPartialDistributionConfig(t *testing.T) {
 	}
 }
 
+func TestDistributionDerivesFileServerBases(t *testing.T) {
+	d := Distribution{PublicBaseURL: "https://apps.example.com/"}
+	if got := d.UploadBaseURL(); got != "https://apps.example.com/uploads" {
+		t.Errorf("UploadBaseURL() = %q", got)
+	}
+	if got := d.DownloadBaseURL(); got != "https://apps.example.com/files" {
+		t.Errorf("DownloadBaseURL() = %q", got)
+	}
+}
+
+func TestNewConfigRejectsRemovedFileServerBases(t *testing.T) {
+	_, err := NewConfig(writeConfig(t, `{"distribution":{"fileserver":{"put_base":"https://apps.example.com/uploads"}}}`))
+	if err == nil || !strings.Contains(err.Error(), "put_base") {
+		t.Fatalf("NewConfig() error = %v, want an unknown field error", err)
+	}
+}
+
+func TestBaseURLForAcceptsOnlyConfiguredHosts(t *testing.T) {
+	config, err := NewConfig(writeConfig(t, `{"distribution":{
+		"public_base_url":"https://apps.internal.example/",
+		"download_base_urls":["https://apps.example.com/"]}}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	d := config.Distribution
+	for host, want := range map[string]string{
+		"apps.internal.example": "https://apps.internal.example",
+		"apps.example.com":      "https://apps.example.com",
+		"APPS.example.com":      "https://apps.example.com",
+		"evil.example.org":      "https://apps.internal.example",
+		"":                      "https://apps.internal.example",
+	} {
+		if got := d.BaseURLFor(host); got != want {
+			t.Errorf("BaseURLFor(%q) = %q, want %q", host, got, want)
+		}
+	}
+}
+
+func TestNewConfigRejectsInvalidDownloadBaseURL(t *testing.T) {
+	_, err := NewConfig(writeConfig(t, `{"distribution":{"download_base_urls":["apps.example.com"]}}`))
+	if err == nil || !strings.Contains(err.Error(), "download_base_urls[0]") {
+		t.Fatalf("NewConfig() error = %v, want download_base_urls validation", err)
+	}
+}
+
 func TestNewConfigRejectsInvalidWorkerID(t *testing.T) {
 	_, err := NewConfig(writeConfig(t, `{"distribution":{"database":{"worker_id":64}}}`))
 	if err == nil || !strings.Contains(err.Error(), "database.worker_id") {

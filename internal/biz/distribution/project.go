@@ -57,10 +57,15 @@ type ProjectSummary struct {
 var newestReadyFirst = []build.OrderOption{build.ByReadyAt(sql.OrderDesc()), build.ByID(sql.OrderDesc())}
 
 func (u *Usecase) ProjectURL(slug string) string {
+	return u.ProjectURLAt(u.conf.PublicBaseURL, slug)
+}
+
+// ProjectURLAt is ProjectURL on the given origin.
+func (u *Usecase) ProjectURLAt(base, slug string) string {
 	if slug == "" {
 		return ""
 	}
-	return strings.TrimRight(u.conf.PublicBaseURL, "/") + "/p/" + slug
+	return strings.TrimRight(base, "/") + "/p/" + slug
 }
 
 func (u *Usecase) Project(ctx context.Context, id int64) (*ent.Project, error) {

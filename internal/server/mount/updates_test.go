@@ -14,6 +14,7 @@ import (
 	"github.com/tbxark/apds/internal/pkg/database"
 	"github.com/tbxark/apds/internal/pkg/database/ent/build"
 	"github.com/tbxark/apds/internal/pkg/httpsrv"
+	"github.com/tbxark/apds/internal/pkg/installpage"
 )
 
 type updateTestEnv struct {
@@ -27,9 +28,10 @@ func newUpdateTestEnv(t *testing.T) *updateTestEnv {
 	t.Helper()
 	dir := t.TempDir()
 	conf := config.Distribution{
-		PublicBaseURL: "https://dist.example.com",
-		Database:      config.DatabaseConfig{Path: filepath.Join(dir, "apds.db"), AutoMigrate: true, WorkerID: 1},
-		Storage:       config.StorageConfig{RootDir: filepath.Join(dir, "uploads")},
+		PublicBaseURL:    "https://dist.example.com",
+		DownloadBaseURLs: []string{"https://get.example.net"},
+		Database:         config.DatabaseConfig{Path: filepath.Join(dir, "apds.db"), AutoMigrate: true, WorkerID: 1},
+		Storage:          config.StorageConfig{RootDir: filepath.Join(dir, "uploads")},
 	}
 	if err := os.MkdirAll(conf.Storage.RootDir, 0o750); err != nil {
 		t.Fatal(err)
@@ -48,10 +50,14 @@ func newUpdateTestEnv(t *testing.T) *updateTestEnv {
 	if err != nil {
 		t.Fatal(err)
 	}
-	app := &App{uc: biz.NewUsecase(db, store, nil, conf), conf: conf}
+	app := &App{uc: biz.NewUsecase(db, store, nil, conf), conf: conf, pages: installpage.New(conf), limit: credentialRateLimit()}
 	engine := httpsrv.NewServer("test", "", httpsrv.Options{})
 	engine.Use(app.authenticate)
-	app.mountUpdates(engine.Group("/"))
+	root := engine.Group("/")
+	app.mountUpdates(root)
+	app.mountUDID(root)
+	root.GET("/get/:upload_id", app.installPage)
+	root.GET("/get/:upload_id/app.plist", app.installPlist)
 	return &updateTestEnv{handler: engine.(http.Handler), db: db, root: conf.Storage.RootDir, projectID: p.ID}
 }
 
@@ -80,6 +86,18 @@ func (e *updateTestEnv) get(t *testing.T, query string) (int, []byte) {
 	rec := httptest.NewRecorder()
 	e.handler.ServeHTTP(rec, req)
 	return rec.Code, rec.Body.Bytes()
+}
+
+func (e *updateTestEnv) getAt(t *testing.T, host, path string) string {
+	t.Helper()
+	req := httptest.NewRequest(http.MethodGet, path, nil)
+	req.Host = host
+	rec := httptest.NewRecorder()
+	e.handler.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("GET %s on %s: status = %d, body = %s", path, host, rec.Code, rec.Body.Bytes())
+	}
+	return rec.Body.String()
 }
 
 type updateTestResponse struct {

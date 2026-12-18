@@ -10,6 +10,8 @@ import (
 	"time"
 
 	"github.com/go-sphere/httpx"
+	"github.com/go-sphere/httpx/stdx"
+	"github.com/go-sphere/sphere/storage/urlhandler"
 	biz "github.com/tbxark/apds/internal/biz/distribution"
 	"github.com/tbxark/apds/internal/pkg/access"
 	"github.com/tbxark/apds/internal/pkg/database/ent"
@@ -47,7 +49,8 @@ func (a *App) installPage(ctx httpx.Context) error {
 	if locked {
 		return a.passwordPage(ctx, p, false, lang)
 	}
-	shareURL := a.uc.InstallURL(row)
+	base := a.baseURL(ctx)
+	shareURL := a.uc.InstallURLAt(base, row)
 	manifestURL := shareURL + "/app.plist"
 	if grant != "" {
 		manifestURL += "?" + url.Values{downloadGrantParam: {grant}}.Encode()
@@ -57,9 +60,10 @@ func (a *App) installPage(ctx httpx.Context) error {
 		ProjectName: p.Name,
 		ShareURL:    shareURL,
 		ManifestURL: manifestURL,
-		PackageURL:  a.packageURL(row, grant),
+		PackageURL:  a.packageURL(base, row, grant),
 		IconURL:     a.iconURL(row, grant),
-		ProjectURL:  a.uc.ProjectURL(p.Slug),
+		ProjectURL:  a.uc.ProjectURLAt(base, p.Slug),
+		UDIDURL:     a.conf.UDIDURLAt(base),
 		Lang:        lang,
 	})
 	if err != nil {
@@ -100,8 +104,9 @@ func (a *App) projectInstallPage(ctx httpx.Context) error {
 	if p.PasswordHash != "" {
 		grant = a.grants.Issue("download", latest.UploadID, p.AccessVersion, earliest(unlockExpires, now.Add(downloadGrantLifetime)))
 	}
-	shareURL := a.uc.ProjectURL(p.Slug)
-	manifestURL := a.uc.InstallURL(latest) + "/app.plist"
+	base := a.baseURL(ctx)
+	shareURL := a.uc.ProjectURLAt(base, p.Slug)
+	manifestURL := a.uc.InstallURLAt(base, latest) + "/app.plist"
 	if grant != "" {
 		manifestURL += "?" + url.Values{downloadGrantParam: {grant}}.Encode()
 	}
@@ -125,9 +130,10 @@ func (a *App) projectInstallPage(ctx httpx.Context) error {
 		ProjectName: p.Name,
 		ShareURL:    shareURL,
 		ManifestURL: manifestURL,
-		PackageURL:  a.packageURL(latest, grant),
+		PackageURL:  a.packageURL(base, latest, grant),
 		IconURL:     a.iconURL(latest, grant),
 		History:     history,
+		UDIDURL:     a.conf.UDIDURLAt(base),
 		Lang:        lang,
 	})
 	if err != nil {
@@ -192,7 +198,7 @@ func (a *App) installPlist(ctx httpx.Context) error {
 	if !a.canDownload(row, p, grant) {
 		return ctx.Text(http.StatusForbidden, "Open the installation page to unlock this download.")
 	}
-	body, err := a.pages.Plist(row, a.packageURL(row, grant))
+	body, err := a.pages.Plist(row, a.packageURL(a.baseURL(ctx), row, grant))
 	if err != nil {
 		return err
 	}
@@ -303,11 +309,27 @@ func (a *App) installable(ctx httpx.Context) (*ent.Build, *ent.Project, error) {
 	return row, p, err
 }
 
-func (a *App) packageURL(row *ent.Build, grant string) string {
-	if grant == "" {
-		return a.files.GenerateURL(row.StorageKey)
+// baseURL is the origin the request arrived on when it is a configured one,
+// and public_base_url otherwise. It reads Host, not X-Forwarded-Host, so a
+// reverse proxy must pass the public Host through.
+func (a *App) baseURL(ctx httpx.Context) string {
+	if native, ok := httpx.AsNativeContext[*stdx.Native](ctx); ok {
+		return a.conf.BaseURLFor(native.Request().Host)
 	}
-	return a.files.GenerateURL(row.StorageKey) + "?" + url.Values{downloadGrantParam: {grant}}.Encode()
+	return a.conf.BaseURLFor("")
+}
+
+// packageURL is the download URL of the build's package under base.
+func (a *App) packageURL(base string, row *ent.Build, grant string) string {
+	handler, err := urlhandler.NewHandler(base + "/files")
+	if err != nil {
+		return ""
+	}
+	link := handler.GenerateURL(row.StorageKey)
+	if grant == "" {
+		return link
+	}
+	return link + "?" + url.Values{downloadGrantParam: {grant}}.Encode()
 }
 
 func (a *App) iconURL(row *ent.Build, grant string) string {

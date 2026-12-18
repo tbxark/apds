@@ -55,20 +55,20 @@ func (a *App) checkUpdate(ctx httpx.Context) error {
 	resp := updateResponse{}
 	if check.Latest != nil {
 		resp.UpdateAvailable = check.UpdateAvailable
-		resp.Latest = a.updateLatestBuild(check.Latest)
+		resp.Latest = a.updateLatestBuild(a.baseURL(ctx), check.Latest)
 	}
 	return ctx.JSON(http.StatusOK, resp)
 }
 
-func (a *App) updateLatestBuild(row *ent.Build) *updateLatestBuild {
+func (a *App) updateLatestBuild(base string, row *ent.Build) *updateLatestBuild {
 	return &updateLatestBuild{
 		UploadID:      row.UploadID,
 		BundleVersion: row.BundleVersion,
 		BuildNumber:   row.BuildNumber,
 		ReleaseNotes:  row.ReleaseNotes,
 		FileSize:      row.FileSize,
-		InstallURL:    a.uc.InstallURL(row),
-		IconURL:       a.uc.FullIconURL(row),
+		InstallURL:    a.uc.InstallURLAt(base, row),
+		IconURL:       a.uc.FullIconURLAt(base, row),
 		ReadyAt:       formatReadyAt(row),
 	}
 }

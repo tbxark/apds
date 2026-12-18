@@ -172,7 +172,7 @@ func (a *App) cleanup(ctx context.Context) {
 }
 
 func (a *App) warnDeployment() {
-	if strings.HasPrefix(a.conf.PublicBaseURL, "http://") || strings.HasPrefix(a.conf.FileServer.GetBase, "http://") {
+	if strings.HasPrefix(a.conf.PublicBaseURL, "http://") || strings.HasPrefix(a.conf.DownloadBaseURL(), "http://") {
 		log.Warn("public URLs use http; iOS installation requires https")
 	}
 	if len(a.proxies) == 0 {

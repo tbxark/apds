@@ -11,7 +11,7 @@ npm --prefix web ci --include=dev
 npm --prefix web run dev
 ```
 
-In a second terminal, run `go run ./cmd/server --config ./config.json`. Vite proxies the API, upload, install, and file routes (see `vite.config.ts`) to `http://localhost:8899` by default. To use a different Go listener, set `VITE_DEV_API_TARGET` in `web/.env.local` before starting Vite, and use the same origin in `distribution.fileserver.put_base` so the browser's upload requests also go through the proxy. For example:
+In a second terminal, run `go run ./cmd/server --config ./config.json`. Vite proxies the API, upload, install, and file routes (see `vite.config.ts`) to `http://localhost:8899` by default. To use a different Go listener, set `VITE_DEV_API_TARGET` in `web/.env.local` before starting Vite, and use the same origin in `distribution.public_base_url` so the browser's upload requests also go through the proxy. For example:
 
 ```dotenv
 VITE_DEV_API_TARGET=http://127.0.0.1:9000

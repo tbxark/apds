@@ -67,8 +67,8 @@ func NewUsecase(db *database.Handle, store *ArtifactStore, files *fileserver.Fil
 
 func NewFileServer(conf config.Distribution, store *ArtifactStore) (*fileserver.FileServer, error) {
 	return fileserver.NewCDNAdapter(fileserver.Config{
-		PutBase:      conf.FileServer.PutBase,
-		GetBase:      conf.FileServer.GetBase,
+		PutBase:      conf.UploadBaseURL(),
+		GetBase:      conf.DownloadBaseURL(),
 		KeyTTL:       time.Duration(conf.FileServer.KeyTTLSeconds) * time.Second,
 		Dir:          "builds",
 		UploadNaming: storage.UploadNamingStrategyOriginal,
@@ -503,10 +503,15 @@ func (u *Usecase) deleteBuildRow(ctx context.Context, row *ent.Build) error {
 }
 
 func (u *Usecase) InstallURL(row *ent.Build) string {
+	return u.InstallURLAt(u.conf.PublicBaseURL, row)
+}
+
+// InstallURLAt is InstallURL on the given origin; see config.Distribution.BaseURLFor.
+func (u *Usecase) InstallURLAt(base string, row *ent.Build) string {
 	if row == nil || row.Status != build.StatusReady {
 		return ""
 	}
-	return strings.TrimRight(u.conf.PublicBaseURL, "/") + "/get/" + row.UploadID
+	return strings.TrimRight(base, "/") + "/get/" + row.UploadID
 }
 
 func (u *Usecase) IconURL(row *ent.Build) string {
@@ -517,10 +522,15 @@ func (u *Usecase) IconURL(row *ent.Build) string {
 }
 
 func (u *Usecase) FullIconURL(row *ent.Build) string {
+	return u.FullIconURLAt(u.conf.PublicBaseURL, row)
+}
+
+// FullIconURLAt is FullIconURL on the given origin.
+func (u *Usecase) FullIconURLAt(base string, row *ent.Build) string {
 	if row == nil || row.Status != build.StatusReady || row.IconKey == "" {
 		return ""
 	}
-	return strings.TrimRight(u.conf.PublicBaseURL, "/") + "/icons/" + row.UploadID
+	return strings.TrimRight(base, "/") + "/icons/" + row.UploadID
 }
 
 func (u *Usecase) ResolveTokenNames(ctx context.Context, tokenIDs []int64) (map[int64]string, error) {

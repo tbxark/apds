@@ -64,7 +64,7 @@ func TestDownloadFootersLinkToRepository(t *testing.T) {
 func TestUDIDPageQuotesSessionLifetimes(t *testing.T) {
 	r := New(config.Distribution{PublicBaseURL: "https://apps.example.org"})
 	for lang, want := range map[string]string{"en": "Within 8 minutes", "zh": "在 8 分钟内"} {
-		html, err := r.UDID(lang, UDIDView{})
+		html, err := r.UDID(lang, "https://apps.example.org/udid", UDIDView{})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -85,7 +85,7 @@ func TestUDIDLinkOnIOSDownloads(t *testing.T) {
 		{build.PlatformIos, "http://localhost:8899", false},
 	} {
 		r := New(config.Distribution{PublicBaseURL: tc.base})
-		html, err := r.Render(RenderOptions{Row: &ent.Build{Platform: tc.platform}, Lang: "zh"})
+		html, err := r.Render(RenderOptions{Row: &ent.Build{Platform: tc.platform}, UDIDURL: config.Distribution{PublicBaseURL: tc.base}.UDIDURL(), Lang: "zh"})
 		if err != nil {
 			t.Fatal(err)
 		}

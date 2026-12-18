@@ -20,16 +20,20 @@ const (
 
 // Distribution is the app-distribution service configuration.
 type Distribution struct {
-	Database      DatabaseConfig    `json:"database" yaml:"database"`
-	Storage       StorageConfig     `json:"storage" yaml:"storage"`
-	FileServer    FileServerConfig  `json:"fileserver" yaml:"fileserver"`
-	Upload        UploadConfig      `json:"upload" yaml:"upload"`
-	PublicBaseURL string            `json:"public_base_url" yaml:"public_base_url"`
-	SigningSecret string            `json:"signing_secret" yaml:"signing_secret"`
-	Admin         AdminConfig       `json:"admin" yaml:"admin"`
-	InstallPage   InstallPageConfig `json:"install_page" yaml:"install_page"`
-	Sweep         SweepConfig       `json:"sweep" yaml:"sweep"`
-	Webhook       WebhookConfig     `json:"webhook" yaml:"webhook"`
+	Database      DatabaseConfig   `json:"database" yaml:"database"`
+	Storage       StorageConfig    `json:"storage" yaml:"storage"`
+	FileServer    FileServerConfig `json:"fileserver" yaml:"fileserver"`
+	Upload        UploadConfig     `json:"upload" yaml:"upload"`
+	PublicBaseURL string           `json:"public_base_url" yaml:"public_base_url"`
+	// DownloadBaseURLs are extra origins for the install pages, package
+	// downloads and update checks. A request whose Host matches one of them
+	// gets links on that origin; everything else uses PublicBaseURL.
+	DownloadBaseURLs []string          `json:"download_base_urls" yaml:"download_base_urls"`
+	SigningSecret    string            `json:"signing_secret" yaml:"signing_secret"`
+	Admin            AdminConfig       `json:"admin" yaml:"admin"`
+	InstallPage      InstallPageConfig `json:"install_page" yaml:"install_page"`
+	Sweep            SweepConfig       `json:"sweep" yaml:"sweep"`
+	Webhook          WebhookConfig     `json:"webhook" yaml:"webhook"`
 }
 
 // WebhookConfig controls where project webhooks may be sent.
@@ -40,12 +44,32 @@ type WebhookConfig struct {
 	AllowPrivate bool `json:"allow_private" yaml:"allow_private"`
 }
 
-// UDIDURL is empty when the device cannot send its identifier over HTTPS.
-func (d Distribution) UDIDURL() string {
-	if !strings.HasPrefix(d.PublicBaseURL, "https://") {
+// BaseURLFor returns the configured origin whose host is host: public_base_url
+// or one of download_base_urls. Any other host, including an empty one, gets
+// public_base_url, so a forged Host header cannot put another domain into a link.
+func (d Distribution) BaseURLFor(host string) string {
+	primary := strings.TrimRight(d.PublicBaseURL, "/")
+	if host == "" {
+		return primary
+	}
+	for _, raw := range append([]string{d.PublicBaseURL}, d.DownloadBaseURLs...) {
+		if u, err := url.Parse(raw); err == nil && strings.EqualFold(u.Host, host) {
+			return strings.TrimRight(raw, "/")
+		}
+	}
+	return primary
+}
+
+// UDIDURL is the UDID tool under public_base_url.
+func (d Distribution) UDIDURL() string { return d.UDIDURLAt(d.PublicBaseURL) }
+
+// UDIDURLAt is the UDID tool under base. It is empty when the device cannot
+// send its identifier over HTTPS.
+func (d Distribution) UDIDURLAt(base string) string {
+	if !strings.HasPrefix(base, "https://") {
 		return ""
 	}
-	return strings.TrimRight(d.PublicBaseURL, "/") + "/udid"
+	return strings.TrimRight(base, "/") + "/udid"
 }
 
 // AdminConfig configures console sign-in. Password sign-in is enabled by a
@@ -115,9 +139,17 @@ type StorageConfig struct {
 }
 
 type FileServerConfig struct {
-	PutBase       string `json:"put_base" yaml:"put_base"`
-	GetBase       string `json:"get_base" yaml:"get_base"`
-	KeyTTLSeconds int    `json:"key_ttl_seconds" yaml:"key_ttl_seconds"`
+	KeyTTLSeconds int `json:"key_ttl_seconds" yaml:"key_ttl_seconds"`
+}
+
+// UploadBaseURL is where the console and the CLI upload packages.
+func (d Distribution) UploadBaseURL() string {
+	return strings.TrimRight(d.PublicBaseURL, "/") + "/uploads"
+}
+
+// DownloadBaseURL is where installing devices download packages.
+func (d Distribution) DownloadBaseURL() string {
+	return strings.TrimRight(d.PublicBaseURL, "/") + "/files"
 }
 
 type UploadConfig struct {
@@ -172,8 +204,6 @@ func defaultDistribution() Distribution {
 		Storage: StorageConfig{RootDir: "./var/uploads"},
 		Admin:   AdminConfig{Username: "admin"},
 		FileServer: FileServerConfig{
-			PutBase:       "http://localhost:8899/uploads",
-			GetBase:       "http://localhost:8899/files",
 			KeyTTLSeconds: 300,
 		},
 		Upload:        UploadConfig{MaxBytes: defaultMaxUploadBytes, MaxPendingPerToken: defaultMaxPendingPerToken, MaxPendingTotal: defaultMaxPendingTotal},
@@ -194,14 +224,14 @@ func (d *Distribution) validate(http httpsrv.Options) error {
 	if d.Database.WorkerID < 0 || d.Database.WorkerID > 63 {
 		return fmt.Errorf("database.worker_id: %d is outside 0..63", d.Database.WorkerID)
 	}
-	if err := validateBaseURL(d.FileServer.PutBase, "/uploads"); err != nil {
-		return fmt.Errorf("fileserver.put_base: %w", err)
-	}
-	if err := validateBaseURL(d.FileServer.GetBase, "/files"); err != nil {
-		return fmt.Errorf("fileserver.get_base: %w", err)
-	}
 	if err := validateBaseURL(d.PublicBaseURL, ""); err != nil {
 		return fmt.Errorf("public_base_url: %w", err)
+	}
+	for i, raw := range d.DownloadBaseURLs {
+		if err := validateBaseURL(raw, ""); err != nil {
+			return fmt.Errorf("download_base_urls[%d]: %w", i, err)
+		}
+		d.DownloadBaseURLs[i] = strings.TrimRight(raw, "/")
 	}
 	if d.Upload.MaxBytes <= 0 {
 		return fmt.Errorf("upload.max_bytes: must be > 0")

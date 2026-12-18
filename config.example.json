@@ -21,9 +21,8 @@
   },
   "distribution": {
     "public_base_url": "https://apps.example.com",
+    "download_base_urls": [],
     "fileserver": {
-      "put_base": "https://apps.example.com/uploads",
-      "get_base": "https://apps.example.com/files",
       "key_ttl_seconds": 300
     },
     "database": {

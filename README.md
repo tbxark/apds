@@ -31,11 +31,7 @@ The server reads a JSON config file. [`config.example.json`](config.example.json
 {
   "distribution": {
     "admin": { "password_hash": "$2a$12$...output of apds hash-password..." },
-    "public_base_url": "https://apps.example.com",
-    "fileserver": {
-      "put_base": "https://apps.example.com/uploads",
-      "get_base": "https://apps.example.com/files"
-    }
+    "public_base_url": "https://apps.example.com"
   }
 }
 ```
@@ -44,9 +40,8 @@ The server reads a JSON config file. [`config.example.json`](config.example.json
 | --- | --- |
 | `distribution.admin.username` / `password_hash` | Console administrator. The username defaults to `admin`. `password_hash` is a bcrypt hash; [create it with `apds hash-password`](#admin-password). Optional when [GitHub sign-in](#github-sign-in) is configured. |
 | `distribution.admin.github` | Optional GitHub sign-in: `client_id`, `client_secret`, and `allowed_users`. |
-| `distribution.public_base_url` | HTTPS origin that users open in a browser. |
-| `distribution.fileserver.get_base` | HTTPS URL that installing devices download packages from. |
-| `distribution.fileserver.put_base` | Upload URL reachable from the console and the CLI. |
+| `distribution.public_base_url` | HTTPS origin that users open in a browser. Installing devices download packages from `<public_base_url>/files`, and the console and the CLI upload to `<public_base_url>/uploads`. |
+| `distribution.download_base_urls` | Optional extra origins for the install pages (`/get`, `/p`), package downloads, icons and `/updates`. A request whose `Host` matches one of them, or `public_base_url`, gets links on that origin; any other `Host` falls back to `public_base_url`. Use it when the same server is reached under two domains, for example an internal one as `public_base_url` and a public one behind a reverse proxy. The console, uploads, GitHub sign-in and webhooks always use `public_base_url`. The proxy must pass the public `Host` through (`proxy_set_header Host $host;` in nginx); `X-Forwarded-Host` is not read. |
 | `distribution.database.path`, `distribution.storage.root_dir` | SQLite database and package storage. They default to `./var/apds.db` and `./var/uploads`. |
 | `distribution.upload.max_bytes` | Upload size limit. The default is 512 MiB. |
 | `distribution.upload.max_pending_per_token`, `max_pending_total` | How many uploads may wait to be finalized, for one upload token and for the server overall (defaults 16 and 64). Each can hold up to `max_bytes` on disk until the hourly sweep removes it after `sweep.pending_ttl_seconds`, so these cap the space a leaked token can fill. Further requests get HTTP 429. |

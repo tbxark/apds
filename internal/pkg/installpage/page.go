@@ -19,7 +19,6 @@ import (
 
 // Renderer builds the public install pages, password gate, and iOS manifest.
 type Renderer struct {
-	udidURL  string
 	udid     *template.Template
 	title    string
 	logoURL  string
@@ -31,7 +30,6 @@ type Renderer struct {
 
 func New(conf config.Distribution) *Renderer {
 	return &Renderer{
-		udidURL:  conf.UDIDURL(),
 		udid:     template.Must(template.New("udid").Parse(udidTemplate)),
 		title:    conf.InstallPage.Title,
 		logoURL:  conf.InstallPage.LogoURL,
@@ -53,6 +51,9 @@ type HistoryItem struct {
 }
 
 type RenderOptions struct {
+	// UDIDURL is the UDID tool's URL on the origin serving the page; empty
+	// hides the link.
+	UDIDURL     string
 	Row         *ent.Build
 	ProjectName string
 	ShareURL    string
@@ -215,7 +216,7 @@ func (r *Renderer) Render(opts RenderOptions) ([]byte, error) {
 		BundleID:     row.BundleID,
 		Platform:     platform,
 		IsIOS:        isIOS,
-		UDIDURL:      r.udidURL,
+		UDIDURL:      opts.UDIDURL,
 		Version:      row.BundleVersion,
 		BuildNumber:  row.BuildNumber,
 		Size:         HumanSize(row.FileSize),

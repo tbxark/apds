@@ -13,10 +13,12 @@ type UDIDView struct {
 	Expired bool
 }
 
-func (r *Renderer) UDID(lang string, view UDIDView) ([]byte, error) {
+// UDID renders the UDID tool page; udidURL is the tool's URL on the origin
+// serving it, or empty when that origin is not HTTPS.
+func (r *Renderer) UDID(lang, udidURL string, view UDIDView) ([]byte, error) {
 	var qr template.HTML
-	if r.udidURL != "" && view == (UDIDView{}) {
-		qr = template.HTML(qrSVG(r.udidURL))
+	if udidURL != "" && view == (UDIDView{}) {
+		qr = template.HTML(qrSVG(udidURL))
 	}
 	var buf bytes.Buffer
 	err := r.udid.Execute(&buf, struct {
@@ -32,7 +34,7 @@ func (r *Renderer) UDID(lang string, view UDIDView) ([]byte, error) {
 		InstallMinutes: int(udid.InstallWindow.Minutes()), KeepMinutes: int(udid.ResultTTL.Minutes()),
 		Copy: copyForLang(lang), ZH: lang == "zh",
 		Footer: footerData{Brand: r.title},
-		URL:    r.udidURL, UDIDView: view, QR: qr,
+		URL:    udidURL, UDIDView: view, QR: qr,
 	})
 	return buf.Bytes(), err
 }
