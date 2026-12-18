@@ -162,7 +162,7 @@ To deploy to a Linux host as a systemd user service:
 
 ### Reverse proxy
 
-Serve the console and its API on the same HTTPS origin. Forward every path to APDS: the console (`/`, `/assets`) and the API and install routes (`/auth`, `/v1`, `/get`, `/p`, `/udid`, `/icons`, `/files`, `/uploads`, `/healthz`).
+Serve the console and its API on the same HTTPS origin. Forward every path to APDS: the console (`/`, `/assets`) and the API and install routes (`/auth`, `/v1`, `/get`, `/p`, `/udid`, `/icons`, `/files`, `/uploads`, `/updates`, `/healthz`).
 
 - Allow request bodies up to the configured upload limit.
 - Omit query strings on `/get`, `/p`, `/icons`, `/files`, and `/auth/github/callback` in your access logs. APDS's own access log never records query strings.
@@ -230,6 +230,8 @@ A project's publish webhook is sent by the server, and the "test" button shows t
 Deleting a project removes its pending uploads and upload tokens. It is refused while the project has published builds, unless you force it, which deletes those builds too. Deleting also revokes the project's upload tokens first, so a CI job cannot add a new upload midway.
 
 Every version has its own installation link (`/get/<upload_id>`). Each project also has a stable latest-version link (`/p/<slug>`) with a collapsible version history. Extracted app icons are served at `/icons/<upload_id>` under the same access rules.
+
+Installed apps can check for updates with `GET /updates?platform=ios|android&bundle_id=<id>&bundle_version=<version>&build_number=<number>` (optional `upload_id`). The server resolves the project by platform and identifier and returns `update_available` plus the newest installable build (`upload_id`, `bundle_version`, `build_number`, `release_notes`, `file_size`, `install_url`, `icon_url`, `ready_at`). Lookup is by project, so a client whose build was cleaned up still receives the latest build; unknown projects and projects without a ready build return `update_available: false` with `latest: null`. Password-protected projects are not exposed by this endpoint and return the same empty response.
 
 Every link follows the project's current download policy. A correct password unlocks that project in the browser for 30 minutes. Changing the password, or switching between public and password-protected downloads, invalidates existing unlocks and temporary download links. The server also checks authorization on the iOS manifest, icon, and package file routes.
 

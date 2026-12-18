@@ -1,0 +1,96 @@
+package mount
+
+import (
+	"net/http"
+	"strings"
+	"time"
+
+	"github.com/go-sphere/httpx"
+	"github.com/tbxark/apds/internal/pkg/database/ent"
+	"github.com/tbxark/apds/internal/pkg/database/ent/build"
+)
+
+// updateLatestBuild is the JSON shape of the latest installable build returned
+// by GET /updates.
+type updateLatestBuild struct {
+	UploadID      string `json:"upload_id"`
+	BundleVersion string `json:"bundle_version"`
+	BuildNumber   string `json:"build_number"`
+	ReleaseNotes  string `json:"release_notes"`
+	FileSize      int64  `json:"file_size"`
+	InstallURL    string `json:"install_url"`
+	IconURL       string `json:"icon_url"`
+	ReadyAt       string `json:"ready_at"`
+}
+
+type updateResponse struct {
+	UpdateAvailable bool               `json:"update_available"`
+	Latest          *updateLatestBuild `json:"latest"`
+}
+
+func (a *App) mountUpdates(root httpx.Router) {
+	root.GET("/updates", a.checkUpdate)
+}
+
+// checkUpdate reports whether the newest installable build of the project for
+// platform and bundle_id is newer than the build the client reports. Unknown
+// projects and projects without a ready build return 200 with no update.
+func (a *App) checkUpdate(ctx httpx.Context) error {
+	noStore(ctx)
+	platform, ok := parseUpdatePlatform(ctx.Query("platform"))
+	bundleID := strings.TrimSpace(ctx.Query("bundle_id"))
+	bundleVersion := strings.TrimSpace(ctx.Query("bundle_version"))
+	buildNumber := strings.TrimSpace(ctx.Query("build_number"))
+	uploadID := strings.TrimSpace(ctx.Query("upload_id"))
+	if !ok || bundleID == "" || len(bundleID) > 256 || len(bundleVersion) > 64 || len(buildNumber) > 64 || len(uploadID) > 64 {
+		return ctx.JSON(http.StatusBadRequest, map[string]any{
+			"success": false,
+			"message": "invalid parameter",
+		})
+	}
+	check, err := a.uc.CheckUpdate(ctx.Context(), platform, bundleID, bundleVersion, buildNumber, uploadID)
+	if err != nil {
+		return err
+	}
+	resp := updateResponse{}
+	if check.Latest != nil {
+		resp.UpdateAvailable = check.UpdateAvailable
+		resp.Latest = a.updateLatestBuild(check.Latest)
+	}
+	return ctx.JSON(http.StatusOK, resp)
+}
+
+func (a *App) updateLatestBuild(row *ent.Build) *updateLatestBuild {
+	return &updateLatestBuild{
+		UploadID:      row.UploadID,
+		BundleVersion: row.BundleVersion,
+		BuildNumber:   row.BuildNumber,
+		ReleaseNotes:  row.ReleaseNotes,
+		FileSize:      row.FileSize,
+		InstallURL:    a.uc.InstallURL(row),
+		IconURL:       a.uc.FullIconURL(row),
+		ReadyAt:       formatReadyAt(row),
+	}
+}
+
+func formatReadyAt(row *ent.Build) string {
+	ts := row.ReadyAt
+	if ts == 0 {
+		ts = row.CreatedAt
+	}
+	if ts == 0 {
+		return ""
+	}
+	return time.Unix(ts, 0).UTC().Format(time.RFC3339)
+}
+
+func parseUpdatePlatform(raw string) (build.Platform, bool) {
+	switch raw {
+	case "ios":
+		return build.PlatformIos, true
+	case "android":
+		return build.PlatformAndroid, true
+	default:
+		return "", false
+	}
+}

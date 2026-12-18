@@ -95,6 +95,7 @@ func (a *App) start(engine httpx.Engine) {
 	a.mountAdmin(root)
 	a.mountUploader(engine.Group("/uploads"))
 	a.mountDownloads(engine, root)
+	a.mountUpdates(root)
 	a.mountUDID(root)
 	root.GET("/healthz", func(ctx httpx.Context) error {
 		return ctx.Text(http.StatusOK, "OK")
