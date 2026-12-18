@@ -95,16 +95,52 @@ You can sign in to the console with GitHub, with the administrator password, or 
 
 ### Docker
 
+Prebuilt images are published to GitHub Container Registry for `linux/amd64` and `linux/arm64` as `ghcr.io/tbxark/apds`:
+
+- `ghcr.io/tbxark/apds:latest` — the newest image built from `master`
+- `ghcr.io/tbxark/apds:<version>` — a release tag, e.g. `v1.0.0`
+
+#### Run with Docker Compose
+
 ```sh
 git clone https://github.com/tbxark/apds.git
 cd apds
-# create config.json as above
+cp config.example.json config.json
+# edit config.json as above, then:
+mkdir -p var && sudo chown 65532:65532 var
 docker compose up -d
 ```
 
-The compose file pulls the published image `ghcr.io/tbxark/apds:latest` (set `APDS_TAG` to pin a version, e.g. `APDS_TAG=v1.0.0`). To build locally from source instead — for example after changing the code — uncomment the `build:` block in `docker-compose.yaml` and run `docker compose up --build -d`.
+The compose file pulls `ghcr.io/tbxark/apds:latest`. To pin a version, set `APDS_TAG` (in the environment or in a `.env` file next to the compose file), for example `APDS_TAG=v1.0.0 docker compose up -d`. To upgrade, run `docker compose pull && docker compose up -d`.
 
-Set `api.http.address` to `0.0.0.0:8899` in the `config.json` you mount: the `127.0.0.1` default in `config.example.json` is not reachable through the published port. Through the published port the proxy's address is the Docker bridge gateway, not `127.0.0.1`, so set `api.http.trusted_proxies` to that network's CIDR (see `docker network inspect apds_default`). The container listens on port 8899, published on the host's loopback only so a [reverse proxy](#reverse-proxy) can terminate HTTPS in front of it, and keeps its database and packages in `./var`. The container runs as the non-root user 65532, so create the directory with that owner first: `mkdir -p var && sudo chown 65532:65532 var`. Keep it on a persistent volume, and run one server instance per database and storage directory. Compose health-checks the server with `apds health`.
+Set `api.http.address` to `0.0.0.0:8899` in the `config.json` you mount: the `127.0.0.1` default in `config.example.json` is not reachable through the published port. Through the published port the proxy's address is the Docker bridge gateway, not `127.0.0.1`, so set `api.http.trusted_proxies` to that network's CIDR (see `docker network inspect apds_default`). The container listens on port 8899, published on the host's loopback only so a [reverse proxy](#reverse-proxy) can terminate HTTPS in front of it, and keeps its database, uploads and logs in `./var`. The container runs as the non-root user 65532, so create the directory with that owner first: `mkdir -p var && sudo chown 65532:65532 var`. Keep it on a persistent volume, and run one server instance per database and storage directory. Compose health-checks the server with `apds health`.
+
+#### Run with docker run
+
+```sh
+mkdir -p var && sudo chown 65532:65532 var
+docker run -d --name apds \
+  --restart unless-stopped \
+  -p 127.0.0.1:8899:8899 \
+  -v "$PWD/config.json:/config/config.json:ro" \
+  -v "$PWD/var:/app/var" \
+  ghcr.io/tbxark/apds:latest
+```
+
+The image's default command reads `/config/config.json`, its data directory is `/app/var` (relative paths in the config resolve against `/app`), and it exposes port 8899. The same config requirements as above apply (`api.http.address`, `trusted_proxies`, and ownership of `var`). Check the server with `docker exec apds /apds health --server http://127.0.0.1:8899`.
+
+#### Build the image locally
+
+Uncomment the `build:` block in `docker-compose.yaml`, then run `docker compose up --build -d`. Without Compose, `make build/docker` builds a local `ghcr.io/tbxark/apds:<version>_<timestamp>` image for the current architecture, and `make build/multi-docker` builds for linux/amd64 and linux/arm64 and pushes it to GHCR.
+
+#### Publish an image
+
+`.github/workflows/docker.yml` builds and pushes the multi-arch image with `TBXark/docker-action@v1.1.0`. It runs only on:
+
+- pushing a `v*` tag — the image is tagged with the tag name and `latest`;
+- manual dispatch — **Actions → Build and Publish Docker Image → Run workflow**, with an optional `version` input (default `latest`).
+
+The workflow pushes to `ghcr.io` using `GITHUB_TOKEN`. Pushing to a backup registry is optional and enabled by setting the repository secrets `BACKUP_REGISTRY`, `BACKUP_USERNAME` and `BACKUP_PASSWORD`.
 
 ### systemd over SSH
 
@@ -165,7 +201,7 @@ Sessions, upload tokens and project passwords come back with the database. Downl
 ### Upgrade
 
 1. Take a backup.
-2. Deploy the new version: `docker compose up --build -d`, `make deploy`, or replace the binaries.
+2. Deploy the new version: `docker compose pull && docker compose up -d` (or `docker compose up --build -d` when building locally), `make deploy`, or replace the binaries.
 3. On start the server updates the database schema in place when `distribution.database.auto_migrate` is on (the default). It adds tables, columns and indexes and does not drop anything.
 
 `make deploy` rolls the binaries and `config.json` back when the health check fails, but not the database. To go back to an older version after a new one has started, restore the backup from step 1 together with the older binaries. Do not point an older server at a database a newer one has migrated.
