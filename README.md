@@ -99,8 +99,10 @@ You can sign in to the console with GitHub, with the administrator password, or 
 git clone https://github.com/tbxark/apds.git
 cd apds
 # create config.json as above
-docker compose up --build -d
+docker compose up -d
 ```
+
+The compose file pulls the published image `ghcr.io/tbxark/apds:latest` (set `APDS_TAG` to pin a version, e.g. `APDS_TAG=v1.0.0`). To build locally from source instead — for example after changing the code — uncomment the `build:` block in `docker-compose.yaml` and run `docker compose up --build -d`.
 
 Set `api.http.address` to `0.0.0.0:8899` in the `config.json` you mount: the `127.0.0.1` default in `config.example.json` is not reachable through the published port. Through the published port the proxy's address is the Docker bridge gateway, not `127.0.0.1`, so set `api.http.trusted_proxies` to that network's CIDR (see `docker network inspect apds_default`). The container listens on port 8899, published on the host's loopback only so a [reverse proxy](#reverse-proxy) can terminate HTTPS in front of it, and keeps its database and packages in `./var`. The container runs as the non-root user 65532, so create the directory with that owner first: `mkdir -p var && sudo chown 65532:65532 var`. Keep it on a persistent volume, and run one server instance per database and storage directory. Compose health-checks the server with `apds health`.
 

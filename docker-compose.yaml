@@ -2,10 +2,13 @@ name: apds
 
 services:
   apds:
-    build:
-      context: .
-      args:
-        BUILD_VERSION: ${BUILD_VERSION:-}
+    image: ghcr.io/tbxark/apds:${APDS_TAG:-latest}
+    # Uncomment to build locally from source instead of pulling the image
+    # (for example: docker compose up --build -d):
+    # build:
+    #   context: .
+    #   args:
+    #     BUILD_VERSION: ${BUILD_VERSION:-}
     # Published on loopback only: iOS installs need HTTPS, so put a reverse
     # proxy in front (see "Reverse proxy" in the README). To expose the port
     # directly, change this to "8899:8899".

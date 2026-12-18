@@ -1,0 +1,32 @@
+name: Build and Publish Docker Image
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 'Image Version'
+        required: false
+        default: 'latest'
+
+jobs:
+  build-and-push:
+    permissions:
+      packages: write
+      contents: read
+    runs-on: ubuntu-latest
+    steps:
+      - name: Build and push Docker image
+        uses: TBXark/docker-action@v1.1.0
+        with:
+          version: ${{ github.event.inputs.version || github.ref_name }}
+          build_args: |
+            BUILD_VERSION=${{ github.event.inputs.version || github.ref_name }}
+          docker_registry: ghcr.io
+          docker_username: ${{ github.actor }}
+          docker_password: ${{ secrets.GITHUB_TOKEN }}
+          backup_registry: ${{ secrets.BACKUP_REGISTRY }}
+          backup_username: ${{ secrets.BACKUP_USERNAME }}
+          backup_password: ${{ secrets.BACKUP_PASSWORD }}
