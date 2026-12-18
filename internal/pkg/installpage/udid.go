@@ -7,24 +7,30 @@ import (
 	"github.com/tbxark/apds/internal/pkg/udid"
 )
 
-func (r *Renderer) UDID(lang, id string, expired bool) ([]byte, error) {
+type UDIDView struct {
+	ID      string
+	Handoff bool
+	Expired bool
+}
+
+func (r *Renderer) UDID(lang string, view UDIDView) ([]byte, error) {
 	var qr template.HTML
-	if r.udidURL != "" && id == "" && !expired {
+	if r.udidURL != "" && view == (UDIDView{}) {
 		qr = template.HTML(qrSVG(r.udidURL))
 	}
 	var buf bytes.Buffer
 	err := r.udid.Execute(&buf, struct {
-		Copy           i18nCopy
-		ZH             bool
-		Brand, URL, ID string
-		Expired        bool
+		Copy       i18nCopy
+		ZH         bool
+		Brand, URL string
+		UDIDView
 		QR             template.HTML
 		InstallMinutes int
 		KeepMinutes    int
 	}{
 		InstallMinutes: int(udid.InstallWindow.Minutes()), KeepMinutes: int(udid.ResultTTL.Minutes()),
 		Copy: copyForLang(lang), ZH: lang == "zh",
-		Brand: r.title, URL: r.udidURL, ID: id, Expired: expired, QR: qr,
+		Brand: r.title, URL: r.udidURL, UDIDView: view, QR: qr,
 	})
 	return buf.Bytes(), err
 }
@@ -71,10 +77,24 @@ const udidTemplate = `<!doctype html>
         }
       });
     </script>
+    {{else if .Handoff}}
+    <h1>{{.Copy.UDIDLabel}}</h1>
+    <form method="post" id="result">
+      <button type="submit" class="primary">{{if .ZH}}查看 UDID{{else}}View UDID{{end}}</button>
+    </form>
+    <script>
+      function showResult() {
+        if (document.visibilityState !== 'visible') return;
+        document.removeEventListener('visibilitychange', showResult);
+        document.getElementById('result').submit();
+      }
+      document.addEventListener('visibilitychange', showResult);
+      showResult();
+    </script>
     {{else if .Expired}}
-    <h1>{{if .ZH}}结果链接已失效{{else}}Link unavailable{{end}}</h1>
-    <p class="intro">{{if .ZH}}链接已使用或已过期，请重新下载描述文件。{{else}}This link has expired or was already used. Download a new profile to try again.{{end}}</p>
-    <a class="install" href="{{.URL}}">{{.Copy.UDIDLabel}}</a>
+    <h1>{{if .ZH}}本次查询已失效{{else}}Lookup unavailable{{end}}</h1>
+    <p class="intro">{{if .ZH}}描述文件或结果链接已使用或已过期。请重新下载描述文件，并在「设置」中安装最新下载的版本。{{else}}The profile or result link has expired or was already used. Download a new profile and install the latest one in Settings.{{end}}</p>
+    <a class="install" href="{{.URL}}">{{if .ZH}}重新获取 UDID{{else}}Try again{{end}}</a>
     {{else}}
     <h1>{{.Copy.UDIDLabel}}</h1>
     {{if .URL}}

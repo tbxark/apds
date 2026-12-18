@@ -246,9 +246,9 @@ Open `/udid` in Safari on the iPhone, or scan the QR code on that page from a co
 
 1. Download the profile. Do this only if you trust the site; the profile is unsigned.
 2. Open Settings → Profile Downloaded and install it within 8 minutes.
-3. Copy the UDID in Safari before you leave the result page.
+3. Copy the UDID in Safari before you leave the result page. If it doesn't appear automatically, tap **View UDID**.
 
-APDS requests only the UDID. It checks the CMS signature and a single-use challenge, but it does not authenticate the signer against an Apple trust chain, so use the result for display only. APDS keeps the UDID in memory until the first view or for 5 minutes, whichever comes first. Restarting the server invalidates pending lookups. Keep callback bodies and `/udid/result/` tokens out of reverse proxy logs.
+APDS requests only the UDID. It checks the CMS signature and a single-use challenge, but it does not authenticate the signer against an Apple trust chain, so use the result for display only. APDS keeps the UDID in memory until the first result form submission or for 5 minutes, whichever comes first. The iOS Profile Service can fetch the page before Safari opens it without using up the result. Restarting the server invalidates pending lookups. Keep callback bodies and `/udid/result/` tokens out of reverse proxy logs.
 
 ## Contributing
 

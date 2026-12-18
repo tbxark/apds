@@ -45,7 +45,7 @@ func TestPlistRendersWellFormedXML(t *testing.T) {
 func TestUDIDPageQuotesSessionLifetimes(t *testing.T) {
 	r := New(config.Distribution{PublicBaseURL: "https://apps.example.org"})
 	for lang, want := range map[string]string{"en": "Within 8 minutes", "zh": "在 8 分钟内"} {
-		html, err := r.UDID(lang, "", false)
+		html, err := r.UDID(lang, UDIDView{})
 		if err != nil {
 			t.Fatal(err)
 		}

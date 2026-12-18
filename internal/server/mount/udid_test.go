@@ -141,7 +141,18 @@ func TestUDIDLookup(t *testing.T) {
 	callback := signedResponse(t, payload.Challenge, id)
 	tampered := bytes.Replace(callback, []byte(id), []byte("00008110-001122334455AABC"), 1)
 	send("/udid/callback", tampered, 400)
-	send("/udid/callback", signedResponse(t, "unknown", id), 410)
+	checkRetry := func(body []byte) {
+		t.Helper()
+		target := send("/udid/callback", body, 301).Header().Get("Location")
+		if target != base+"/udid?expired=1" {
+			t.Fatalf("invalid challenge redirected to %q", target)
+		}
+		retry := send(strings.TrimPrefix(target, base), nil, 200).Body.String()
+		if strings.Contains(retry, id) || !strings.Contains(retry, "重新下载") || !strings.Contains(retry, base+"/udid") {
+			t.Fatal("expected retry instructions without the UDID")
+		}
+	}
+	checkRetry(signedResponse(t, "unknown", id))
 	send("/udid/callback", signedResponse(t, payload.Challenge, "invalid"), 400)
 	send("/udid/callback", []byte("<plist/>"), 400)
 	send("/udid/callback", make([]byte, 32769), 413)
@@ -150,19 +161,49 @@ func TestUDIDLookup(t *testing.T) {
 	if !ok || token == "" || token == payload.Challenge || strings.Contains(location, id) {
 		t.Fatalf("unexpected redirect %q", location)
 	}
-	send("/udid/callback", callback, 410)
+	checkRetry(callback)
 	path := strings.TrimPrefix(location, base)
-	result := send(path, nil, 200).Body.String()
+	// Profile Service follows the redirect before Safari opens the same URL.
+	for range 2 {
+		landing := send(path, nil, 200).Body.String()
+		if strings.Contains(landing, id) || !strings.Contains(landing, `method="post"`) || !strings.Contains(landing, "查看 UDID") {
+			t.Fatal("result GET must offer a form without disclosing or consuming the UDID")
+		}
+	}
+	result := send(path, []byte{}, 200).Body.String()
 	if !strings.Contains(result, id) || !strings.Contains(result, "复制 UDID") || strings.Contains(result, "<svg") {
 		t.Fatal("expected the UDID and copy action without a result QR code")
 	}
-	if gone := send(path, nil, 410).Body.String(); strings.Contains(gone, id) || !strings.Contains(gone, base+"/udid") {
+	if gone := send(path, []byte{}, 410).Body.String(); strings.Contains(gone, id) || !strings.Contains(gone, base+"/udid") {
 		t.Fatal("used result must offer a retry without disclosing the UDID")
 	}
 	entries, _ := logs.History(0, 32, log.LevelDebug)
 	output := fmt.Sprint(entries)
 	if !strings.Contains(output, "/udid/result/:token") || strings.Contains(output, token) || strings.Contains(output, id) || strings.Contains(output, payload.Challenge) {
 		t.Fatal("expected redacted access log")
+	}
+}
+
+func TestUDIDProfileRetry(t *testing.T) {
+	server := udidServer("https://apps.example.org")
+	type profile struct {
+		PayloadIdentifier string
+		PayloadContent    struct{ Challenge string }
+	}
+	download := func() profile {
+		t.Helper()
+		resp := httptest.NewRecorder()
+		server.ServeHTTP(resp, httptest.NewRequest("GET", "/udid/profile.mobileconfig", nil))
+		var p profile
+		if _, err := plist.Unmarshal(resp.Body.Bytes(), &p); err != nil {
+			t.Fatal(err)
+		}
+		return p
+	}
+	first, next := download(), download()
+	if first.PayloadIdentifier == "" || first.PayloadIdentifier == next.PayloadIdentifier ||
+		first.PayloadContent.Challenge == "" || first.PayloadContent.Challenge == next.PayloadContent.Challenge {
+		t.Fatal("each download must have a distinct profile identifier and challenge")
 	}
 }
 

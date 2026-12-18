@@ -19,11 +19,12 @@ func Profile(callback, challenge, organization, lang string) ([]byte, error) {
 		name = "获取我的 UDID"
 		description = "将本机的 UDID 发送到服务器，在 Safari 中显示。"
 	}
+	profileID := uuid.NewString()
 	return plist.Marshal(map[string]any{
 		"PayloadType":         "Profile Service",
 		"PayloadVersion":      1,
-		"PayloadUUID":         uuid.NewString(),
-		"PayloadIdentifier":   "com.tbxark.apds.udid",
+		"PayloadUUID":         profileID,
+		"PayloadIdentifier":   "com.tbxark.apds.udid." + profileID,
 		"PayloadOrganization": organization,
 		"PayloadDisplayName":  name,
 		"PayloadDescription":  description,
