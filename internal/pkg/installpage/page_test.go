@@ -42,6 +42,25 @@ func TestPlistRendersWellFormedXML(t *testing.T) {
 	}
 }
 
+func TestDownloadFootersLinkToRepository(t *testing.T) {
+	r := New(config.Distribution{InstallPage: config.InstallPageConfig{Title: "Example Apps"}})
+	check := func(page []byte, err error) {
+		t.Helper()
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, rest, _ := bytes.Cut(page, []byte("<footer"))
+		footer, _, ok := bytes.Cut(rest, []byte("</footer>"))
+		if !ok || !bytes.Contains(footer, []byte("Example Apps")) ||
+			!bytes.Contains(footer, []byte(`href="https://github.com/tbxark/apds"`)) {
+			t.Errorf("expected brand and repository link in footer, got %q", footer)
+		}
+	}
+	check(r.Render(RenderOptions{Row: &ent.Build{Platform: build.PlatformAndroid}}))
+	check(r.EmptyProject("Demo", "Android", "org.example.demo", "zh"))
+	check(r.Password("Demo", "Android", false, "en"))
+}
+
 func TestUDIDPageQuotesSessionLifetimes(t *testing.T) {
 	r := New(config.Distribution{PublicBaseURL: "https://apps.example.org"})
 	for lang, want := range map[string]string{"en": "Within 8 minutes", "zh": "在 8 分钟内"} {

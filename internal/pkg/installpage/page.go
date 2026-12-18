@@ -154,9 +154,16 @@ func copyForLang(lang string) i18nCopy {
 	}
 }
 
+type footerData struct {
+	Brand          string
+	LogoURL        string
+	ProjectURL     string
+	ShowRepository bool
+}
+
 type pageData struct {
 	Title        string
-	BrandTitle   string
+	Footer       footerData
 	AppTitle     string
 	ProjectName  string
 	BundleID     string
@@ -170,10 +177,8 @@ type pageData struct {
 	When         string
 	ReleaseNotes string
 	IconURL      string
-	ProjectURL   string
 	QR           template.HTML
 	Install      template.URL
-	LogoURL      string
 	History      []HistoryItem
 	HistoryCount int
 	Copy         i18nCopy
@@ -204,7 +209,7 @@ func (r *Renderer) Render(opts RenderOptions) ([]byte, error) {
 	var buf bytes.Buffer
 	err := r.page.Execute(&buf, pageData{
 		Title:        row.AppTitle + " " + versionLabel + " · " + r.title,
-		BrandTitle:   r.title,
+		Footer:       footerData{Brand: r.title, LogoURL: r.logoURL, ProjectURL: opts.ProjectURL, ShowRepository: true},
 		AppTitle:     row.AppTitle,
 		ProjectName:  opts.ProjectName,
 		BundleID:     row.BundleID,
@@ -218,11 +223,9 @@ func (r *Renderer) Render(opts RenderOptions) ([]byte, error) {
 		When:         PublishedAt(row).Format(time.RFC3339),
 		ReleaseNotes: row.ReleaseNotes,
 		IconURL:      opts.IconURL,
-		ProjectURL:   opts.ProjectURL,
 		QR:           template.HTML(qrSVG(opts.ShareURL)),
 		// The inputs are configured HTTP(S) URLs or the itms-services URL built above.
 		Install:      template.URL(target),
-		LogoURL:      r.logoURL,
 		History:      opts.History,
 		HistoryCount: len(opts.History),
 		Copy:         copyForLang(opts.Lang),
@@ -233,21 +236,19 @@ func (r *Renderer) Render(opts RenderOptions) ([]byte, error) {
 func (r *Renderer) EmptyProject(name, platform, bundleID, lang string) ([]byte, error) {
 	var buf bytes.Buffer
 	err := r.empty.Execute(&buf, struct {
-		Title      string
-		BrandTitle string
-		Name       string
-		Platform   string
-		BundleID   string
-		LogoURL    string
-		Copy       i18nCopy
+		Title    string
+		Footer   footerData
+		Name     string
+		Platform string
+		BundleID string
+		Copy     i18nCopy
 	}{
-		Title:      name + " · " + r.title,
-		BrandTitle: r.title,
-		Name:       name,
-		Platform:   platform,
-		BundleID:   bundleID,
-		LogoURL:    r.logoURL,
-		Copy:       copyForLang(lang),
+		Title:    name + " · " + r.title,
+		Footer:   footerData{Brand: r.title, LogoURL: r.logoURL, ShowRepository: true},
+		Name:     name,
+		Platform: platform,
+		BundleID: bundleID,
+		Copy:     copyForLang(lang),
 	})
 	return buf.Bytes(), err
 }
@@ -255,17 +256,17 @@ func (r *Renderer) EmptyProject(name, platform, bundleID, lang string) ([]byte, 
 func (r *Renderer) Password(name, platform string, failed bool, lang string) ([]byte, error) {
 	var buf bytes.Buffer
 	err := r.password.Execute(&buf, struct {
-		Name       string
-		Platform   string
-		BrandTitle string
-		Failed     bool
-		Copy       i18nCopy
+		Name     string
+		Platform string
+		Footer   footerData
+		Failed   bool
+		Copy     i18nCopy
 	}{
-		Name:       name,
-		Platform:   platform,
-		BrandTitle: r.title,
-		Failed:     failed,
-		Copy:       copyForLang(lang),
+		Name:     name,
+		Platform: platform,
+		Footer:   footerData{Brand: r.title, ShowRepository: true},
+		Failed:   failed,
+		Copy:     copyForLang(lang),
 	})
 	return buf.Bytes(), err
 }
@@ -498,6 +499,12 @@ details.history[open] summary::after { transform: rotate(180deg); }
 }
 .footer-brand img { max-width: 100%; max-height: 22px; border-radius: 4px; }
 .footer-brand a { color: inherit; text-decoration: underline; text-underline-offset: 3px; }
+.footer-repo { width: 100%; text-align: center; }
+.footer-repo a {
+  display: inline-flex; align-items: center; gap: 6px; min-height: 24px;
+  text-decoration: none; border-radius: 4px;
+}
+.footer-repo a:hover, .footer-repo a:focus-visible { color: var(--text); }
 label.field-label { display: block; font-size: 0.85rem; font-weight: 600; margin: 18px 0 8px; }
 input.field-input {
   width: 100%; padding: 11px 13px; border-radius: 10px;
@@ -511,6 +518,18 @@ input.field-input:focus { outline: 2px solid var(--accent); outline-offset: 1px;
   font-size: 0.85rem;
 }
 `
+
+const footerTemplate = `<footer class="footer-brand">
+    {{if .Footer.LogoURL}}<img src="{{.Footer.LogoURL}}" alt="">{{end}}
+    <span>{{.Footer.Brand}}</span>
+    {{if .Footer.ProjectURL}}<span>·</span><a href="{{.Footer.ProjectURL}}">{{.Copy.LatestLinkLabel}}</a>{{end}}
+    {{if .Footer.ShowRepository}}<div class="footer-repo">
+      <a href="https://github.com/tbxark/apds" target="_blank" rel="noopener noreferrer">
+        <svg width="14" height="14" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82a7.6 7.6 0 0 1 4 0c1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.01 8.01 0 0 0 16 8c0-4.42-3.58-8-8-8Z" /></svg>
+        tbxark/apds
+      </a>
+    </div>{{end}}
+  </footer>`
 
 const pageTemplate = `<!doctype html>
 <html lang="{{.Copy.LangAttr}}">
@@ -614,11 +633,7 @@ const pageTemplate = `<!doctype html>
 
   <p class="tip">{{if .IsIOS}}{{.Copy.IOSTip}}{{else}}{{.Copy.AndroidTip}}{{end}}</p>
 
-  <footer class="footer-brand">
-    {{if .LogoURL}}<img src="{{.LogoURL}}" alt="">{{end}}
-    <span>{{.BrandTitle}}</span>
-    {{if .ProjectURL}}<span>·</span><a href="{{.ProjectURL}}">{{.Copy.LatestLinkLabel}}</a>{{end}}
-  </footer>
+  ` + footerTemplate + `
 </main>
 <script>
 (function(){
@@ -659,10 +674,7 @@ const emptyTemplate = `<!doctype html>
     <p style="font-weight:600;margin:0 0 6px">{{.Copy.EmptyTitle}}</p>
     <p style="margin:0;font-size:0.88rem;color:var(--text-muted)">{{.Copy.EmptyDesc}}</p>
   </section>
-  <footer class="footer-brand">
-    {{if .LogoURL}}<img src="{{.LogoURL}}" alt="">{{end}}
-    <span>{{.BrandTitle}}</span>
-  </footer>
+  ` + footerTemplate + `
 </main>
 </body>
 </html>
@@ -715,7 +727,7 @@ const passwordTemplate = `<!doctype html>
       <button class="primary" type="submit">{{.Copy.UnlockBtn}}</button>
     </form>
   </section>
-  <footer class="footer-brand"><span>{{.BrandTitle}}</span></footer>
+  ` + footerTemplate + `
 </main>
 </body>
 </html>`

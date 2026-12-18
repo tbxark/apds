@@ -20,9 +20,10 @@ func (r *Renderer) UDID(lang string, view UDIDView) ([]byte, error) {
 	}
 	var buf bytes.Buffer
 	err := r.udid.Execute(&buf, struct {
-		Copy       i18nCopy
-		ZH         bool
-		Brand, URL string
+		Copy   i18nCopy
+		ZH     bool
+		Footer footerData
+		URL    string
 		UDIDView
 		QR             template.HTML
 		InstallMinutes int
@@ -30,7 +31,8 @@ func (r *Renderer) UDID(lang string, view UDIDView) ([]byte, error) {
 	}{
 		InstallMinutes: int(udid.InstallWindow.Minutes()), KeepMinutes: int(udid.ResultTTL.Minutes()),
 		Copy: copyForLang(lang), ZH: lang == "zh",
-		Brand: r.title, URL: r.udidURL, UDIDView: view, QR: qr,
+		Footer: footerData{Brand: r.title},
+		URL:    r.udidURL, UDIDView: view, QR: qr,
 	})
 	return buf.Bytes(), err
 }
@@ -41,7 +43,7 @@ const udidTemplate = `<!doctype html>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="robots" content="noindex,nofollow">
-<title>{{.Copy.UDIDLabel}} · {{.Brand}}</title>
+<title>{{.Copy.UDIDLabel}} · {{.Footer.Brand}}</title>
 <style>` + sharedCSS + `
 .intro { color: var(--text-muted); margin: 10px 0 0; font-size: 0.9rem; }
 .steps { list-style: none; padding: 0; margin: 20px 0; counter-reset: step; font-size: 0.9rem; }
@@ -126,7 +128,7 @@ const udidTemplate = `<!doctype html>
     </div>
   </section>
   {{end}}
-  <footer class="footer-brand">{{.Brand}}</footer>
+  ` + footerTemplate + `
 </main>
 </body>
 </html>`
