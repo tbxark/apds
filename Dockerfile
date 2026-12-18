@@ -5,7 +5,9 @@ RUN npm ci --include=dev
 COPY web/ ./
 RUN npm run build
 
-FROM golang:1.26 AS builder
+# Build on the build platform and cross-compile for TARGETOS/TARGETARCH instead
+# of running the Go toolchain and code generators under QEMU emulation.
+FROM --platform=$BUILDPLATFORM golang:1.26 AS builder
 WORKDIR /app
 
 ARG BUILD_VERSION
