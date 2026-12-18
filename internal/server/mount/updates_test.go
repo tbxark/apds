@@ -30,6 +30,8 @@ func newUpdateTestEnv(t *testing.T) *updateTestEnv {
 	conf := config.Distribution{
 		PublicBaseURL:    "https://dist.example.com",
 		DownloadBaseURLs: []string{"https://get.example.net"},
+		FileServer:       config.FileServerConfig{KeyTTLSeconds: 300},
+		Upload:           config.UploadConfig{MaxBytes: 1 << 20},
 		Database:         config.DatabaseConfig{Path: filepath.Join(dir, "apds.db"), AutoMigrate: true, WorkerID: 1},
 		Storage:          config.StorageConfig{RootDir: filepath.Join(dir, "uploads")},
 	}
@@ -50,14 +52,17 @@ func newUpdateTestEnv(t *testing.T) *updateTestEnv {
 	if err != nil {
 		t.Fatal(err)
 	}
-	app := &App{uc: biz.NewUsecase(db, store, nil, conf), conf: conf, pages: installpage.New(conf), limit: credentialRateLimit()}
+	files, err := biz.NewFileServer(conf, store)
+	if err != nil {
+		t.Fatal(err)
+	}
+	app := &App{uc: biz.NewUsecase(db, store, files, conf), files: files, conf: conf, pages: installpage.New(conf), limit: credentialRateLimit()}
 	engine := httpsrv.NewServer("test", "", httpsrv.Options{})
 	engine.Use(app.authenticate)
 	root := engine.Group("/")
 	app.mountUpdates(root)
 	app.mountUDID(root)
-	root.GET("/get/:upload_id", app.installPage)
-	root.GET("/get/:upload_id/app.plist", app.installPlist)
+	app.mountDownloads(engine, root)
 	return &updateTestEnv{handler: engine.(http.Handler), db: db, root: conf.Storage.RootDir, projectID: p.ID}
 }
 

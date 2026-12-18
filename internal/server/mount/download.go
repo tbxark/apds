@@ -3,14 +3,17 @@ package mount
 import (
 	"errors"
 	"io"
+	"mime"
 	"net/http"
 	"net/url"
+	"path"
 	"strconv"
 	"strings"
 	"time"
 
 	"github.com/go-sphere/httpx"
 	"github.com/go-sphere/httpx/stdx"
+	"github.com/go-sphere/sphere/storage/storageerr"
 	"github.com/go-sphere/sphere/storage/urlhandler"
 	biz "github.com/tbxark/apds/internal/biz/distribution"
 	"github.com/tbxark/apds/internal/pkg/access"
@@ -30,13 +33,58 @@ const (
 func (a *App) mountDownloads(engine httpx.Engine, root httpx.Router) {
 	files := engine.Group("/files")
 	files.Use(a.authorizeFile)
-	a.files.RegisterFileDownloader(files)
+	files.Handle(http.MethodGet, "/*filename", a.serveFile)
+	files.Handle(http.MethodHead, "/*filename", a.serveFile)
 	root.GET("/get/:upload_id", a.installPage)
 	root.POST("/get/:upload_id", a.limit(a.unlockProject))
 	root.GET("/get/:upload_id/app.plist", a.installPlist)
 	root.GET("/p/:slug", a.projectInstallPage)
 	root.POST("/p/:slug", a.limit(a.unlockProjectBySlug))
 	root.GET("/icons/:upload_id", a.serveIcon)
+}
+
+// serveFile serves a stored package. The file server's own handler answers
+// only GET and always sends the whole file; iOS asks HEAD for a download's
+// size and uses Range to fetch and resume it, so this one handles both.
+func (a *App) serveFile(ctx httpx.Context) error {
+	key := strings.TrimLeft(ctx.Param("filename"), "/")
+	if key == "" {
+		return httpx.NewNotFoundError("filename is required")
+	}
+	result, err := a.files.DownloadFile(ctx.Context(), key)
+	if err != nil {
+		switch {
+		case errors.Is(err, storageerr.ErrNotFound):
+			return httpx.NotFoundError(err)
+		case errors.Is(err, storageerr.ErrFileNameInvalid):
+			return httpx.BadRequestError(err)
+		}
+		return httpx.InternalServerError(err)
+	}
+	defer func() { _ = result.Reader.Close() }()
+	contentType := result.MIME
+	if contentType == "" {
+		contentType = "application/octet-stream"
+	}
+	// User-uploaded bytes: nosniff and an attachment disposition keep a
+	// browser from rendering them on this origin.
+	ctx.SetHeader("X-Content-Type-Options", "nosniff")
+	ctx.SetHeader("Content-Disposition", attachmentDisposition(key))
+	native, isNative := httpx.AsNativeContext[*stdx.Native](ctx)
+	seeker, seekable := result.Reader.(io.ReadSeeker)
+	if !isNative || !seekable {
+		return ctx.DataFromReader(http.StatusOK, contentType, result.Reader, result.Size)
+	}
+	ctx.SetHeader("Content-Type", contentType)
+	http.ServeContent(native.ResponseWriter(), native.Request(), "", time.Time{}, seeker)
+	return nil
+}
+
+func attachmentDisposition(key string) string {
+	if v := mime.FormatMediaType("attachment", map[string]string{"filename": path.Base(key)}); v != "" {
+		return v
+	}
+	return "attachment"
 }
 
 func (a *App) installPage(ctx httpx.Context) error {
