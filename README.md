@@ -278,6 +278,8 @@ apds --json upload --notes-file CHANGELOG.txt path/to/App.apk
 
 The connection flags `--server`, `--token-file`, `--config`, and `--json` can go before or after the command. Use the token that belongs to the package's project. APDS checks the platform and the identifier parsed from the package before it publishes the build. Once the upload is confirmed, the CLI prints the installation link. With `--json` it prints the build as JSON, and on failure it exits with a non-zero status.
 
+Ready-to-copy Android and iOS build-and-upload scripts live in [`examples/build-upload`](examples/build-upload/).
+
 ## Find an iPhone UDID
 
 Open `/udid` in Safari on the iPhone, or scan the QR code on that page from a computer. iOS installation pages link to the same tool when `distribution.public_base_url` uses HTTPS. No account is required.
