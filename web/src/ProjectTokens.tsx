@@ -83,7 +83,7 @@ export function Tokens({ project, client }: ProjectProps) {
   const cliSnippet = (tokenValue: string) =>
     `APDS_SERVER="${serverUrl}" \\\nAPDS_TOKEN="${tokenValue}" \\\napds upload --notes "Release build" ./path/to/${ext}`
 
-  const ghActionsSnippet = `- name: Upload build to APDS\n  env:\n    APDS_SERVER: ${serverUrl}\n    APDS_TOKEN: \${{ secrets.APDS_TOKEN }}\n    APDS_NOTES: \${{ github.event.head_commit.message }}\n  run: apds upload --notes "$APDS_NOTES" ./dist/${ext}`
+  const ghActionsSnippet = `- uses: actions/setup-go@v5\n  with:\n    go-version: stable\n- name: Upload build to APDS\n  env:\n    APDS_SERVER: ${serverUrl}\n    APDS_TOKEN: \${{ secrets.APDS_TOKEN }}\n    APDS_NOTES: \${{ github.event.head_commit.message }}\n  run: go run github.com/tbxark/apds/cmd/apds@latest upload --notes "$APDS_NOTES" ./dist/${ext}`
 
   return (
     <div className="flex min-w-0 flex-col gap-5">

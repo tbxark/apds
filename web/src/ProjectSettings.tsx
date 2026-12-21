@@ -10,6 +10,16 @@ import { InputGroup, InputGroupAddon, InputGroupInput } from '@/components/ui/in
 import { Label } from '@/components/ui/label'
 import { RadioGroup, RadioGroupItem } from '@/components/ui/radio-group'
 import { Textarea } from '@/components/ui/textarea'
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from '@/components/ui/alert-dialog'
 import type { Distributionv1TestProjectWebhookResponse } from './api/swagger/Api'
 import { errorMessage, maxKeepLatest, passwordMaxLength, passwordMinLength } from './console'
 import { useToast } from './toast-context'
@@ -36,6 +46,8 @@ export function ProjectSettings({
   const [clearSecret, setClearSecret] = useState(false)
   const [savingMeta, setSavingMeta] = useState(false)
   const [metaError, setMetaError] = useState('')
+  // Number of ready builds the pending save would delete; 0 when no confirmation is open.
+  const [pruneCount, setPruneCount] = useState(0)
 
   // Webhook test state
   const [testingWebhook, setTestingWebhook] = useState(false)
@@ -52,17 +64,33 @@ export function ProjectSettings({
   const [deleting, setDeleting] = useState(false)
   const [deleteError, setDeleteError] = useState('')
 
-  async function saveGeneralAndWebhook(event: FormEvent<HTMLFormElement>) {
+  function parsedMaxBuilds() {
+    const parsed = Number.parseInt(maxBuilds.trim() || '0', 10)
+    return Number.isFinite(parsed) && parsed > 0 ? parsed : 0
+  }
+
+  function submitGeneralAndWebhook(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
+    const limit = parsedMaxBuilds()
+    const ready = project.build_count ?? 0
+    // Saving a lower limit deletes the oldest builds at once, so ask first.
+    if (limit > 0 && ready > limit) {
+      setPruneCount(ready - limit)
+      return
+    }
+    void saveGeneralAndWebhook()
+  }
+
+  async function saveGeneralAndWebhook() {
+    setPruneCount(0)
     setSavingMeta(true)
     setMetaError('')
-    const parsedMax = Number.parseInt(maxBuilds.trim() || '0', 10)
     try {
       const { data } = await client.v1.projectsUpdate(project.id, {
         name: name.trim(),
         description: description.trim(),
         slug: slug.trim().toLowerCase(),
-        max_builds: Number.isFinite(parsedMax) && parsedMax > 0 ? parsedMax : 0,
+        max_builds: parsedMaxBuilds(),
         webhook_url: webhookUrl.trim(),
         webhook_secret: webhookSecret,
         clear_webhook_secret: clearSecret,
@@ -137,7 +165,7 @@ export function ProjectSettings({
 
   return (
     <div className="grid items-start gap-5 lg:grid-cols-[minmax(0,1fr)_minmax(21rem,34%)]">
-      <form className="min-w-0" onSubmit={saveGeneralAndWebhook}>
+      <form className="min-w-0" onSubmit={submitGeneralAndWebhook}>
         <Card>
           <CardHeader>
             <CardTitle role="heading" aria-level={2} className="flex items-center gap-2">
@@ -162,8 +190,10 @@ export function ProjectSettings({
                     maxLength={64}
                     required
                     className="font-mono"
+                    aria-describedby="slug-hint"
                   />
                 </InputGroup>
+                <p id="slug-hint" className="text-xs leading-5 text-muted-foreground">{t('psettings.slugHint')}</p>
               </div>
             </div>
             <div className="grid gap-2">
@@ -283,6 +313,21 @@ export function ProjectSettings({
           </CardContent>
         </Card>
       </form>
+
+      <AlertDialog open={pruneCount > 0} onOpenChange={open => !open && setPruneCount(0)}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>{t('psettings.pruneTitle', { count: pruneCount })}</AlertDialogTitle>
+            <AlertDialogDescription>{t('psettings.pruneDesc', { limit: parsedMaxBuilds() })}</AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>{t('common.cancel')}</AlertDialogCancel>
+            <AlertDialogAction variant="destructive" onClick={() => void saveGeneralAndWebhook()}>
+              {t('psettings.pruneConfirm')}
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
 
       <div className="flex min-w-0 flex-col gap-5">
         <Card>
