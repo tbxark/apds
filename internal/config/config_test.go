@@ -284,3 +284,22 @@ func TestNewConfigChecksTheBackupSchedule(t *testing.T) {
 		}
 	}
 }
+
+func TestServerStartsWithDefaultsWithoutAConfigFile(t *testing.T) {
+	missing := filepath.Join(t.TempDir(), "config.json")
+	if _, err := NewConfig(missing); err == nil {
+		t.Fatal("NewConfig must still require the file")
+	}
+	t.Setenv("APDS_PUBLIC_BASE_URL", "https://apps.example.com")
+	conf, err := LoadServerConfig(missing)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if conf.Distribution.PublicBaseURL != "https://apps.example.com" || conf.API.HTTP.Address != "0.0.0.0:8899" || conf.Distribution.Database.Path != "./var/apds.db" {
+		t.Fatalf("defaults = %+v / %+v", conf.Distribution, conf.API.HTTP)
+	}
+	t.Setenv("APDS_PUBLIC_BASE_URL", "https://apps.example.com/path")
+	if _, err := LoadServerConfig(missing); err == nil {
+		t.Fatal("the environment override must be validated like the file")
+	}
+}

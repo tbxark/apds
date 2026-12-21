@@ -23,6 +23,18 @@ APDS is a self-hosted service for distributing iOS and Android builds. Register 
 
 ## Deploy
 
+### Try it without a config file
+
+The server starts with no config file at all: it uses the defaults (data in `./var`, listening on `0.0.0.0:8899`) and, because no sign-in method is configured, generates an administrator password on first start and prints it once to stderr (not to the log file):
+
+```sh
+docker run -d --name apds -p 8899:8899 -v apds-data:/app/var \
+  -e APDS_PUBLIC_BASE_URL=http://<this machine's address>:8899 ghcr.io/tbxark/apds:latest
+docker logs apds   # sign in as "admin" with the printed password
+```
+
+`APDS_PUBLIC_BASE_URL` overrides `distribution.public_base_url` (default `http://localhost:8899`), which every link and QR code uses. The generated password is kept in the database and stays valid across restarts until you configure `admin.password_hash` or GitHub sign-in. iOS installs need HTTPS, so for real use put the server behind a [reverse proxy](#reverse-proxy) and write a config file as below.
+
 ### Configuration
 
 The server reads a JSON config file. [`config.example.json`](config.example.json) is a template to copy. Any field you leave out falls back to its default, so a minimal `config.json` is enough:

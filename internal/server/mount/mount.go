@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"os"
 	"strings"
 	"time"
 
@@ -49,11 +50,16 @@ type App struct {
 }
 
 func NewLifecycle(service *distsvc.Service, uc *biz.Usecase, files *fileserver.FileServer, db *database.Handle, pages *installpage.Renderer, conf config.Distribution, http api.Config) (api.Lifecycle, error) {
-	if conf.Admin.PasswordHash == "" && !conf.Admin.GitHub.Enabled() {
-		return api.Lifecycle{}, fmt.Errorf("configure a sign-in method: distribution.admin.password_hash (create it with `apds hash-password`) or distribution.admin.github")
-	}
 	initCtx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 	defer cancel()
+	if conf.Admin.PasswordHash == "" && !conf.Admin.GitHub.Enabled() {
+		hash, password, err := uc.LoadOrCreateFirstRunAdmin(initCtx)
+		if err != nil {
+			return api.Lifecycle{}, fmt.Errorf("create the first-run administrator password: %w", err)
+		}
+		conf.Admin.PasswordHash = hash
+		announceFirstRunAdmin(conf.Admin.Username, password)
+	}
 	var signer access.Signer
 	if strings.TrimSpace(conf.SigningSecret) != "" {
 		signer = access.NewSignerFromSecret([]byte(conf.SigningSecret))
@@ -219,4 +225,14 @@ func (a *App) healthz(ctx httpx.Context) error {
 		return ctx.Text(http.StatusServiceUnavailable, "unavailable")
 	}
 	return ctx.Text(http.StatusOK, "OK")
+}
+
+// announceFirstRunAdmin says how to sign in to a server with no sign-in method
+// configured. The password goes to stderr only, once, so it is not kept in the
+// log file.
+func announceFirstRunAdmin(username, password string) {
+	log.Warn("no sign-in method is configured; using the administrator password the server generated on first start. Set distribution.admin.password_hash or distribution.admin.github to replace it.")
+	if password != "" {
+		_, _ = fmt.Fprintf(os.Stderr, "\n  APDS first start: sign in as %q with password %s\n  It is shown only now. Set distribution.admin.password_hash to choose your own.\n\n", username, password)
+	}
 }
