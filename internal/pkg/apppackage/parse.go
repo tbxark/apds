@@ -69,7 +69,15 @@ type Info struct {
 }
 
 // ParseReader reads only the ZIP directory and platform metadata entries.
-func ParseReader(reader io.ReaderAt, size int64, platform string) (Info, error) {
+func ParseReader(reader io.ReaderAt, size int64, platform string) (info Info, err error) {
+	// androidbinary indexes resource string pools without bounds checks and
+	// panics on a malformed table. Report that as an invalid package instead
+	// of unwinding through the caller.
+	defer func() {
+		if r := recover(); r != nil {
+			info, err = Info{}, fmt.Errorf("malformed package: %v", r)
+		}
+	}()
 	budget := &directoryBudget{ReaderAt: reader, left: maxDirectoryBytes}
 	archive, err := zip.NewReader(budget, size)
 	if err != nil {
@@ -191,6 +199,9 @@ func parseAPK(files []*zip.File) (Info, error) {
 	if err != nil {
 		return Info{}, err
 	}
+	if err := checkResourceChunks(raw); err != nil {
+		return Info{}, fmt.Errorf("parse AndroidManifest.xml: %w", err)
+	}
 	doc, err := androidbinary.NewXMLFile(bytes.NewReader(raw))
 	if err != nil {
 		return Info{}, fmt.Errorf("parse AndroidManifest.xml: %w", err)
@@ -200,6 +211,9 @@ func parseAPK(files []*zip.File) (Info, error) {
 		raw, err := readEntry(resources, maxResourceBytes)
 		if err != nil {
 			return Info{}, err
+		}
+		if err := checkResourceChunks(raw); err != nil {
+			return Info{}, fmt.Errorf("parse resources.arsc: %w", err)
 		}
 		table, err = androidbinary.NewTableFile(bytes.NewReader(raw))
 		if err != nil {
