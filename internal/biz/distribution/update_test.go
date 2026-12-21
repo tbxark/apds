@@ -35,7 +35,7 @@ func TestCheckUpdateReturnsLatestWhenClientVersionIsGone(t *testing.T) {
 	// Only the newest build exists; the client's old build was cleaned up.
 	s.publishUpdateBuild(t, p, idKept, "1.3.0", "50", now)
 
-	got, err := s.uc.CheckUpdate(s.ctx, build.PlatformIos, "com.example.demo", "1.0.0", "4", "")
+	got, err := s.uc.CheckUpdate(s.ctx, build.PlatformIos, "com.example.demo", "1.0.0", "4")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -43,7 +43,7 @@ func TestCheckUpdateReturnsLatestWhenClientVersionIsGone(t *testing.T) {
 		t.Fatalf("CheckUpdate = %+v, want latest %s and update available", got, idKept)
 	}
 
-	same, err := s.uc.CheckUpdate(s.ctx, build.PlatformIos, "com.example.demo", "1.3.0", "50", "")
+	same, err := s.uc.CheckUpdate(s.ctx, build.PlatformIos, "com.example.demo", "1.3.0", "50")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -51,13 +51,11 @@ func TestCheckUpdateReturnsLatestWhenClientVersionIsGone(t *testing.T) {
 		t.Fatalf("CheckUpdate for current build = %+v, want no update", same)
 	}
 
-	byUpload, err := s.uc.CheckUpdate(s.ctx, build.PlatformIos, "com.example.demo", "", "", idKept)
-	if err != nil || byUpload.UpdateAvailable {
-		t.Fatalf("CheckUpdate by matching upload id = %+v, %v; want no update", byUpload, err)
-	}
-	byUpload, err = s.uc.CheckUpdate(s.ctx, build.PlatformIos, "com.example.demo", "", "", idStray)
-	if err != nil || !byUpload.UpdateAvailable {
-		t.Fatalf("CheckUpdate by other upload id = %+v, %v; want update", byUpload, err)
+	// After the newest build is deleted, a client still on it must not be
+	// offered the older build that is now latest.
+	newer, err := s.uc.CheckUpdate(s.ctx, build.PlatformIos, "com.example.demo", "1.4.0", "60")
+	if err != nil || newer.Latest == nil || newer.UpdateAvailable {
+		t.Fatalf("CheckUpdate for a client newer than latest = %+v, %v; want latest and no update", newer, err)
 	}
 }
 
@@ -67,7 +65,7 @@ func TestCheckUpdatePicksNewestPublishedBuild(t *testing.T) {
 	s.publishUpdateBuild(t, p, idStray, "1.2.0", "40", now-60)
 	s.publishUpdateBuild(t, p, idKept, "1.3.0", "50", now)
 
-	got, err := s.uc.CheckUpdate(s.ctx, build.PlatformIos, "com.example.demo", "1.2.0", "40", "")
+	got, err := s.uc.CheckUpdate(s.ctx, build.PlatformIos, "com.example.demo", "1.2.0", "40")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -94,7 +92,7 @@ func TestCheckUpdateWithoutMatchIsNotAnError(t *testing.T) {
 		{"pending only", build.PlatformIos, "com.example.demo"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			got, err := s.uc.CheckUpdate(s.ctx, tc.platform, tc.bundleID, "1.0.0", "1", "")
+			got, err := s.uc.CheckUpdate(s.ctx, tc.platform, tc.bundleID, "1.0.0", "1")
 			if err != nil {
 				t.Fatalf("CheckUpdate = %v", err)
 			}
@@ -112,12 +110,42 @@ func TestCheckUpdateHidesPasswordProtectedProjects(t *testing.T) {
 	}
 	s.publishUpdateBuild(t, p, idKept, "1.3.0", "50", time.Now().Unix())
 
-	got, err := s.uc.CheckUpdate(s.ctx, build.PlatformIos, "com.example.demo", "1.0.0", "4", "")
+	got, err := s.uc.CheckUpdate(s.ctx, build.PlatformIos, "com.example.demo", "1.0.0", "4")
 	if err != nil {
 		t.Fatalf("CheckUpdate = %v", err)
 	}
 	if got.Latest != nil || got.UpdateAvailable {
 		t.Fatalf("CheckUpdate = %+v, want empty result for password-protected project", got)
+	}
+}
+
+func TestLatestIsNewerFollowsPlatformOrder(t *testing.T) {
+	for _, tc := range []struct {
+		name                       string
+		platform                   build.Platform
+		latestVersion, latestBuild string
+		clientVersion, clientBuild string
+		want                       bool
+	}{
+		{"ios newer version", build.PlatformIos, "1.3.0", "1", "1.2.0", "7", true},
+		{"ios build restarts with a version", build.PlatformIos, "1.3.0", "1", "1.2.0", "9", true},
+		{"ios same version newer build", build.PlatformIos, "1.3.0", "8", "1.3.0", "7", true},
+		{"ios latest is older", build.PlatformIos, "1.2.0", "9", "1.3.0", "1", false},
+		{"ios same build", build.PlatformIos, "1.3.0", "8", "1.3.0", "8", false},
+		{"ios client sends only the build", build.PlatformIos, "1.3.0", "8", "", "7", true},
+		{"android newer version code", build.PlatformAndroid, "1.0.0-dev", "6", "1.0.0-dev", "5", true},
+		{"android version code wins over name", build.PlatformAndroid, "1.0.0", "6", "1.1.0", "5", true},
+		{"android latest is older", build.PlatformAndroid, "1.1.0", "5", "1.0.0", "6", false},
+		{"android client sends only the name", build.PlatformAndroid, "1.1.0", "6", "1.0.0", "", true},
+		{"nothing comparable", build.PlatformAndroid, "beta", "", "alpha", "", false},
+		{"suffix on the client", build.PlatformIos, "1.3.0", "", "1.2.0-beta", "", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			latest := &ent.Build{BundleVersion: tc.latestVersion, BuildNumber: tc.latestBuild}
+			if got := latestIsNewer(tc.platform, latest, tc.clientVersion, tc.clientBuild); got != tc.want {
+				t.Fatalf("latestIsNewer = %v, want %v", got, tc.want)
+			}
+		})
 	}
 }
 

@@ -6,6 +6,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -30,7 +31,6 @@ func newUpdateTestEnv(t *testing.T) *updateTestEnv {
 	conf := config.Distribution{
 		PublicBaseURL:    "https://dist.example.com",
 		DownloadBaseURLs: []string{"https://get.example.net"},
-		FileServer:       config.FileServerConfig{KeyTTLSeconds: 300},
 		Upload:           config.UploadConfig{MaxBytes: 1 << 20},
 		Database:         config.DatabaseConfig{Path: filepath.Join(dir, "apds.db"), AutoMigrate: true, WorkerID: 1},
 		Storage:          config.StorageConfig{RootDir: filepath.Join(dir, "uploads")},
@@ -166,16 +166,6 @@ func TestUpdateEndpointReturnsLatestForCleanedUpClientVersion(t *testing.T) {
 		t.Fatalf("current build response = %s, want no update with latest metadata", body)
 	}
 
-	status, body = env.get(t, "platform=ios&bundle_id=com.example.demo&upload_id="+latestID)
-	if status != http.StatusOK {
-		t.Fatalf("status = %d, body = %s", status, body)
-	}
-	if err := json.Unmarshal(body, &got); err != nil {
-		t.Fatal(err)
-	}
-	if got.UpdateAvailable {
-		t.Fatalf("matching upload_id response = %s, want no update", body)
-	}
 }
 
 func TestUpdateEndpointWithoutMatchOrBuilds(t *testing.T) {
@@ -208,10 +198,12 @@ func TestUpdateEndpointRejectsInvalidQuery(t *testing.T) {
 		"bundle_id=com.example.demo&build_number=1",
 		"platform=windows&bundle_id=com.example.demo&build_number=1",
 		"platform=ios&build_number=1",
+		// A client must report its version.
+		"platform=ios&bundle_id=com.example.demo",
 	} {
 		status, body := env.get(t, query)
-		if status != http.StatusBadRequest {
-			t.Fatalf("%s: status = %d, body = %s", query, status, body)
+		if status != http.StatusBadRequest || !strings.Contains(string(body), `"code":1001`) {
+			t.Fatalf("%s: status = %d, body = %s; want 400 with code 1001", query, status, body)
 		}
 	}
 }

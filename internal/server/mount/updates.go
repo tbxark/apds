@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/go-sphere/httpx"
+	distributionv1 "github.com/tbxark/apds/api/distribution/v1"
 	"github.com/tbxark/apds/internal/pkg/database/ent"
 	"github.com/tbxark/apds/internal/pkg/database/ent/build"
 )
@@ -32,23 +33,20 @@ func (a *App) mountUpdates(root httpx.Router) {
 	root.GET("/updates", a.checkUpdate)
 }
 
-// checkUpdate reports whether the newest installable build of the project for
-// platform and bundle_id is newer than the build the client reports. Unknown
-// projects and projects without a ready build return 200 with no update.
+// checkUpdate reports whether the most recently published build of the project
+// for platform and bundle_id is newer than the version the client reports. The
+// client sends bundle_version, build_number or both. Unknown projects and
+// projects without a ready build return 200 with no update.
 func (a *App) checkUpdate(ctx httpx.Context) error {
 	noStore(ctx)
 	platform, ok := parseUpdatePlatform(ctx.Query("platform"))
 	bundleID := strings.TrimSpace(ctx.Query("bundle_id"))
 	bundleVersion := strings.TrimSpace(ctx.Query("bundle_version"))
 	buildNumber := strings.TrimSpace(ctx.Query("build_number"))
-	uploadID := strings.TrimSpace(ctx.Query("upload_id"))
-	if !ok || bundleID == "" || len(bundleID) > 256 || len(bundleVersion) > 64 || len(buildNumber) > 64 || len(uploadID) > 64 {
-		return ctx.JSON(http.StatusBadRequest, map[string]any{
-			"success": false,
-			"message": "invalid parameter",
-		})
+	if !ok || bundleID == "" || len(bundleID) > 256 || len(bundleVersion) > 64 || len(buildNumber) > 64 || bundleVersion == "" && buildNumber == "" {
+		return distributionv1.CommonError_COMMON_ERROR_INVALID_PARAMETER
 	}
-	check, err := a.uc.CheckUpdate(ctx.Context(), platform, bundleID, bundleVersion, buildNumber, uploadID)
+	check, err := a.uc.CheckUpdate(ctx.Context(), platform, bundleID, bundleVersion, buildNumber)
 	if err != nil {
 		return err
 	}

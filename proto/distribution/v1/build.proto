@@ -32,7 +32,7 @@ service BuildService {
     };
   }
 
-  // 取消未发布的暂存上传并立即清理制品文件（仅管理员）。
+  // 取消尚未发布的上传并立即清理制品文件。管理员取消控制台的暂存上传，上传令牌取消自己尚未确认的上传。上传已不存在时也返回成功；已发布的构建不受影响。
   rpc CancelBuildUpload(CancelBuildUploadRequest) returns (CancelBuildUploadResponse) {
     option (google.api.http) = {post: "/v1/builds/uploads/{upload_id}/cancel"};
   }
@@ -300,92 +300,59 @@ enum BuildStatus {
   BUILD_STATUS_READY = 2;
 }
 
-// BuildService 的业务错误。
+// BuildService 的业务错误，错误码 2xxx。共用的错误见 common.proto。
 enum BuildError {
   option (sphere.errors.default_status) = 500;
 
   BUILD_ERROR_UNSPECIFIED = 0;
   // upload_id 不存在。
-  BUILD_ERROR_NOT_FOUND = 1001 [(sphere.errors.options) = {
+  BUILD_ERROR_NOT_FOUND = 2001 [(sphere.errors.options) = {
     status: 404
     reason: "BUILD_NOT_FOUND"
     message: "Build not found"
   }];
-  // 参数校验失败。
-  BUILD_ERROR_INVALID_PARAMETER = 1002 [(sphere.errors.options) = {
-    status: 400
-    reason: "INVALID_PARAMETER"
-    message: "Invalid parameter"
-  }];
   // file_name 的扩展名不是 .ipa 或 .apk。
-  BUILD_ERROR_INVALID_FILE_TYPE = 1003 [(sphere.errors.options) = {
+  BUILD_ERROR_INVALID_FILE_TYPE = 2002 [(sphere.errors.options) = {
     status: 400
     reason: "INVALID_FILE_TYPE"
     message: "Only .ipa and .apk files are accepted"
   }];
   // 制品无法解析、缺少必需元数据或元数据不满足规范化规则。
-  BUILD_ERROR_INVALID_PACKAGE = 1004 [(sphere.errors.options) = {
+  BUILD_ERROR_INVALID_PACKAGE = 2003 [(sphere.errors.options) = {
     status: 400
     reason: "INVALID_PACKAGE"
     message: "The uploaded file is not a valid app package"
   }];
   // 确认时制品尚未上传或已被删除。
-  BUILD_ERROR_UPLOAD_NOT_READY = 1005 [(sphere.errors.options) = {
+  BUILD_ERROR_UPLOAD_NOT_READY = 2004 [(sphere.errors.options) = {
     status: 409
     reason: "UPLOAD_NOT_READY"
     message: "The package has not been uploaded yet"
   }];
   // 确认时制品不存在且上传授权已过期，需重新申请授权。
-  BUILD_ERROR_UPLOAD_EXPIRED = 1006 [(sphere.errors.options) = {
+  BUILD_ERROR_UPLOAD_EXPIRED = 2005 [(sphere.errors.options) = {
     status: 410
     reason: "UPLOAD_EXPIRED"
     message: "The upload authorization has expired"
   }];
   // 制品体积超过 upload.max_bytes。
-  BUILD_ERROR_TOO_LARGE = 1007 [(sphere.errors.options) = {
+  BUILD_ERROR_TOO_LARGE = 2006 [(sphere.errors.options) = {
     status: 413
     reason: "TOO_LARGE"
     message: "The package exceeds the maximum upload size"
   }];
-  // 存储读写删失败。
-  BUILD_ERROR_STORAGE_FAILURE = 1008 [(sphere.errors.options) = {
-    status: 500
-    reason: "STORAGE_FAILURE"
-    message: "Storage operation failed"
-  }];
-  BUILD_ERROR_PLATFORM_MISMATCH = 1009 [(sphere.errors.options) = {
+  BUILD_ERROR_PLATFORM_MISMATCH = 2007 [(sphere.errors.options) = {
     status: 400
     reason: "PLATFORM_MISMATCH"
     message: "The file extension does not match the project's platform"
   }];
-  BUILD_ERROR_IDENTIFIER_MISMATCH = 1010 [(sphere.errors.options) = {
+  BUILD_ERROR_IDENTIFIER_MISMATCH = 2008 [(sphere.errors.options) = {
     status: 422
     reason: "IDENTIFIER_MISMATCH"
     message: "The package's app identifier does not match the project"
   }];
-  BUILD_ERROR_PROJECT_ALREADY_EXISTS = 1011 [(sphere.errors.options) = {
-    status: 409
-    reason: "PROJECT_ALREADY_EXISTS"
-    message: "A project already exists for this platform and app identifier"
-  }];
-  BUILD_ERROR_DUPLICATE_SLUG = 1012 [(sphere.errors.options) = {
-    status: 409
-    reason: "DUPLICATE_SLUG"
-    message: "A project already uses this short link slug"
-  }];
-  // 令牌无权操作该项目或该构建。
-  BUILD_ERROR_FORBIDDEN = 1013 [(sphere.errors.options) = {
-    status: 403
-    reason: "FORBIDDEN"
-    message: "Forbidden"
-  }];
-  BUILD_ERROR_PROJECT_NOT_FOUND = 1014 [(sphere.errors.options) = {
-    status: 404
-    reason: "PROJECT_NOT_FOUND"
-    message: "Project not found"
-  }];
   // 待确认的上传数超过 upload.max_pending_per_token 或 upload.max_pending_total。
-  BUILD_ERROR_TOO_MANY_UPLOADS = 1015 [(sphere.errors.options) = {
+  BUILD_ERROR_TOO_MANY_UPLOADS = 2009 [(sphere.errors.options) = {
     status: 429
     reason: "TOO_MANY_UPLOADS"
     message: "Too many uploads are waiting to be finalized"

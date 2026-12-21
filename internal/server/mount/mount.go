@@ -132,7 +132,7 @@ func (a *App) mountUploader(route httpx.Router) {
 		return func(ctx httpx.Context) error {
 			err := next(ctx)
 			if errors.Is(err, biz.ErrForbidden) {
-				return distributionv1.TokenError_TOKEN_ERROR_FORBIDDEN
+				return distributionv1.CommonError_COMMON_ERROR_FORBIDDEN
 			}
 			if errors.Is(err, biz.ErrUploadExpired) {
 				return distributionv1.BuildError_BUILD_ERROR_UPLOAD_EXPIRED

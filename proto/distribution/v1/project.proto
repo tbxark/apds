@@ -223,36 +223,32 @@ message CleanupProjectBuildsResponse {
   int64 removed_count = 1;
 }
 
+// ProjectService 的业务错误，错误码 3xxx。共用的错误见 common.proto。
 enum ProjectError {
   option (sphere.errors.default_status) = 500;
 
   PROJECT_ERROR_UNSPECIFIED = 0;
-  PROJECT_ERROR_NOT_FOUND = 1001 [(sphere.errors.options) = {
+  PROJECT_ERROR_NOT_FOUND = 3001 [(sphere.errors.options) = {
     status: 404
     reason: "PROJECT_NOT_FOUND"
     message: "Project not found"
   }];
-  PROJECT_ERROR_DUPLICATE = 1002 [(sphere.errors.options) = {
+  PROJECT_ERROR_DUPLICATE = 3002 [(sphere.errors.options) = {
     status: 409
     reason: "DUPLICATE_PROJECT"
     message: "A project already uses this platform and app identifier"
   }];
-  PROJECT_ERROR_HAS_BUILDS = 1003 [(sphere.errors.options) = {
+  PROJECT_ERROR_HAS_BUILDS = 3003 [(sphere.errors.options) = {
     status: 409
     reason: "PROJECT_HAS_BUILDS"
     message: "Delete the project's builds before deleting the project"
   }];
-  PROJECT_ERROR_INVALID_PARAMETER = 1004 [(sphere.errors.options) = {
-    status: 400
-    reason: "INVALID_PARAMETER"
-    message: "Invalid project parameter"
-  }];
-  PROJECT_ERROR_DUPLICATE_SLUG = 1005 [(sphere.errors.options) = {
+  PROJECT_ERROR_DUPLICATE_SLUG = 3004 [(sphere.errors.options) = {
     status: 409
     reason: "DUPLICATE_SLUG"
     message: "A project already uses this short link slug"
   }];
-  PROJECT_ERROR_WEBHOOK_FAILED = 1006 [(sphere.errors.options) = {
+  PROJECT_ERROR_WEBHOOK_FAILED = 3005 [(sphere.errors.options) = {
     status: 502
     reason: "WEBHOOK_FAILED"
     message: "Webhook delivery failed"

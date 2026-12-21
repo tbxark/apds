@@ -18,7 +18,7 @@ func (s *Service) GetSystemSettings(context.Context, *distributionv1.GetSystemSe
 func (s *Service) GetSystemOverview(ctx context.Context, _ *distributionv1.GetSystemOverviewRequest) (*distributionv1.GetSystemOverviewResponse, error) {
 	overview, err := s.uc.GetOverview(ctx)
 	if err != nil {
-		return nil, distributionv1.BuildError_BUILD_ERROR_STORAGE_FAILURE.Join(err)
+		return nil, distributionv1.CommonError_COMMON_ERROR_STORAGE_FAILURE.Join(err)
 	}
 	builds := make([]*ent.Build, 0, len(overview.RecentBuilds))
 	for _, item := range overview.RecentBuilds {
@@ -88,7 +88,7 @@ func systemSettings(conf config.Distribution) *distributionv1.GetSystemSettingsR
 		UploadBaseUrl:                 conf.UploadBaseURL(),
 		DownloadBaseUrl:               conf.DownloadBaseURL(),
 		MaxUploadBytes:                conf.Upload.MaxBytes,
-		UploadGrantSeconds:            int64(conf.FileServer.KeyTTLSeconds),
+		UploadGrantSeconds:            int64(conf.Upload.GrantTTL().Seconds()),
 		PendingCleanupEnabled:         conf.Sweep.Enabled,
 		PendingCleanupIntervalSeconds: int64(conf.Sweep.IntervalSeconds),
 		PendingUploadTtlSeconds:       int64(conf.Sweep.PendingTTLSeconds),

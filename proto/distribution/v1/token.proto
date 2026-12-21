@@ -93,33 +93,15 @@ message Token {
   google.protobuf.Timestamp last_used_at = 5;
 }
 
-// TokenService 的业务错误。
+// TokenService 的业务错误，错误码 4xxx。共用的错误见 common.proto。
 enum TokenError {
   option (sphere.errors.default_status) = 500;
 
   TOKEN_ERROR_UNSPECIFIED = 0;
   // token_id 不存在。
-  TOKEN_ERROR_NOT_FOUND = 1001 [(sphere.errors.options) = {
+  TOKEN_ERROR_NOT_FOUND = 4001 [(sphere.errors.options) = {
     status: 404
     reason: "TOKEN_NOT_FOUND"
     message: "Token not found"
-  }];
-  // 参数校验失败。
-  TOKEN_ERROR_INVALID_PARAMETER = 1002 [(sphere.errors.options) = {
-    status: 400
-    reason: "INVALID_PARAMETER"
-    message: "Invalid parameter"
-  }];
-  // 缺失、格式错误、未知或已吊销的令牌。由鉴权中间件返回。
-  TOKEN_ERROR_UNAUTHORIZED = 1003 [(sphere.errors.options) = {
-    status: 401
-    reason: "UNAUTHORIZED"
-    message: "Missing or invalid credentials"
-  }];
-  // Credentials lack permission for this operation.
-  TOKEN_ERROR_FORBIDDEN = 1004 [(sphere.errors.options) = {
-    status: 403
-    reason: "FORBIDDEN"
-    message: "Forbidden"
   }];
 }

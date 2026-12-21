@@ -1,6 +1,7 @@
 package config
 
 import (
+	"cmp"
 	"fmt"
 	"net/url"
 	"os"
@@ -16,15 +17,18 @@ import (
 
 const (
 	defaultMaxUploadBytes int64 = 512 << 20
+	minSigningSecretBytes       = 32
 )
 
 // Distribution is the app-distribution service configuration.
 type Distribution struct {
-	Database      DatabaseConfig   `json:"database" yaml:"database"`
-	Storage       StorageConfig    `json:"storage" yaml:"storage"`
-	FileServer    FileServerConfig `json:"fileserver" yaml:"fileserver"`
-	Upload        UploadConfig     `json:"upload" yaml:"upload"`
-	PublicBaseURL string           `json:"public_base_url" yaml:"public_base_url"`
+	Database DatabaseConfig `json:"database" yaml:"database"`
+	Storage  StorageConfig  `json:"storage" yaml:"storage"`
+	// FileServer is the old home of upload.grant_ttl_seconds, still read so
+	// configs written for earlier versions keep starting.
+	FileServer    LegacyFileServerConfig `json:"fileserver" yaml:"fileserver"`
+	Upload        UploadConfig           `json:"upload" yaml:"upload"`
+	PublicBaseURL string                 `json:"public_base_url" yaml:"public_base_url"`
 	// DownloadBaseURLs are extra origins for the install pages, package
 	// downloads and update checks. A request whose Host matches one of them
 	// gets links on that origin; everything else uses PublicBaseURL.
@@ -138,7 +142,9 @@ type StorageConfig struct {
 	RootDir string `json:"root_dir" yaml:"root_dir"`
 }
 
-type FileServerConfig struct {
+// LegacyFileServerConfig holds fileserver.key_ttl_seconds, the old name of
+// upload.grant_ttl_seconds.
+type LegacyFileServerConfig struct {
 	KeyTTLSeconds int `json:"key_ttl_seconds" yaml:"key_ttl_seconds"`
 }
 
@@ -160,12 +166,21 @@ type UploadConfig struct {
 	// or all of them together, can fill. Zero selects the default.
 	MaxPendingPerToken int `json:"max_pending_per_token" yaml:"max_pending_per_token"`
 	MaxPendingTotal    int `json:"max_pending_total" yaml:"max_pending_total"`
+	// GrantTTLSeconds is how long an upload URL stays valid after it is
+	// issued. Zero selects the default.
+	GrantTTLSeconds int `json:"grant_ttl_seconds" yaml:"grant_ttl_seconds"`
 }
 
 const (
 	defaultMaxPendingPerToken = 16
 	defaultMaxPendingTotal    = 64
+	defaultGrantTTLSeconds    = 300
 )
+
+// GrantTTL returns the effective lifetime of an upload URL.
+func (u UploadConfig) GrantTTL() time.Duration {
+	return time.Duration(cmp.Or(u.GrantTTLSeconds, defaultGrantTTLSeconds)) * time.Second
+}
 
 // PendingPerToken returns the effective per-token limit on unfinalized uploads.
 func (u UploadConfig) PendingPerToken() int {
@@ -201,11 +216,8 @@ func defaultDistribution() Distribution {
 			AutoMigrate: true,
 			WorkerID:    1,
 		},
-		Storage: StorageConfig{RootDir: "./var/uploads"},
-		Admin:   AdminConfig{Username: "admin"},
-		FileServer: FileServerConfig{
-			KeyTTLSeconds: 300,
-		},
+		Storage:       StorageConfig{RootDir: "./var/uploads"},
+		Admin:         AdminConfig{Username: "admin"},
 		Upload:        UploadConfig{MaxBytes: defaultMaxUploadBytes, MaxPendingPerToken: defaultMaxPendingPerToken, MaxPendingTotal: defaultMaxPendingTotal},
 		PublicBaseURL: "http://localhost:8899",
 		InstallPage:   InstallPageConfig{Title: "App Distribution"},
@@ -248,20 +260,31 @@ func (d *Distribution) validate(http httpsrv.Options) error {
 	if read := int64(http.ReadTimeoutSeconds); read > 0 && (read < 5 || read > maxDurationSeconds) {
 		return fmt.Errorf("api.http.read_timeout_seconds: %d is outside 5..%d", read, maxDurationSeconds)
 	}
-	if ttl := int64(d.FileServer.KeyTTLSeconds); ttl <= 0 || ttl > maxDurationSeconds-60 {
-		return fmt.Errorf("fileserver.key_ttl_seconds: must be between 1 and %d", maxDurationSeconds-60)
+	if legacy := d.FileServer.KeyTTLSeconds; legacy != 0 {
+		if d.Upload.GrantTTLSeconds != 0 {
+			return fmt.Errorf("fileserver.key_ttl_seconds is the old name of upload.grant_ttl_seconds: set only upload.grant_ttl_seconds")
+		}
+		d.Upload.GrantTTLSeconds = legacy
+	}
+	if ttl := int64(d.Upload.GrantTTLSeconds); ttl < 0 || ttl > maxDurationSeconds-60 {
+		return fmt.Errorf("upload.grant_ttl_seconds: must be between 1 and %d, or 0 for the default", maxDurationSeconds-60)
 	}
 	// The TTL also bounds the manual sweep, so it is checked even when the
 	// periodic sweep is off.
 	// A pending upload must outlive its grant, or a still-valid grant could be swept.
-	minPending := int64(d.FileServer.KeyTTLSeconds) + 60
+	minPending := int64(d.Upload.GrantTTL()/time.Second) + 60
 	if ttl := int64(d.Sweep.PendingTTLSeconds); ttl < minPending || ttl > maxDurationSeconds {
-		return fmt.Errorf("sweep.pending_ttl_seconds: must be between fileserver.key_ttl_seconds + 60 (%d) and %d", minPending, maxDurationSeconds)
+		return fmt.Errorf("sweep.pending_ttl_seconds: must be between upload.grant_ttl_seconds + 60 (%d) and %d", minPending, maxDurationSeconds)
 	}
 	if d.Sweep.Enabled {
 		if interval := int64(d.Sweep.IntervalSeconds); interval <= 0 || interval > maxDurationSeconds {
 			return fmt.Errorf("sweep.interval_seconds: must be between 1 and %d", maxDurationSeconds)
 		}
+	}
+	// The secret keys the HMAC on unlock cookies and download links; a short
+	// one can be guessed offline from any link it signed.
+	if s := strings.TrimSpace(d.SigningSecret); s != "" && len(s) < minSigningSecretBytes {
+		return fmt.Errorf("signing_secret: must be at least %d characters (for example from openssl rand -hex 32), or empty to use the random key kept in the database", minSigningSecretBytes)
 	}
 	if err := d.Admin.validate(); err != nil {
 		return fmt.Errorf("admin: %w", err)
@@ -299,6 +322,11 @@ func validateBaseURL(raw, route string) error {
 	}
 	if u.RawQuery != "" || u.ForceQuery || strings.Contains(raw, "#") {
 		return fmt.Errorf("must not contain a query or fragment")
+	}
+	// The console, its API and the install routes are served from the root of
+	// the origin, so a path prefix would break them.
+	if route == "" && strings.Trim(u.EscapedPath(), "/") != "" {
+		return fmt.Errorf("must be an origin without a path, such as https://apps.example.com")
 	}
 	if route != "" && !strings.HasSuffix(strings.TrimRight(u.EscapedPath(), "/"), route) {
 		return fmt.Errorf("path must end in %s", route)

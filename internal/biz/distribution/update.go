@@ -17,10 +17,10 @@ type UpdateCheck struct {
 }
 
 // CheckUpdate finds the project for platform and bundleID and compares its
-// newest installable ready build against the client's build. Lookup is by
-// project rather than by the client's version, so a client whose build has
+// most recently published ready build against the client's version. Lookup is
+// by project rather than by the client's version, so a client whose build has
 // been cleaned up still receives the current latest build.
-func (u *Usecase) CheckUpdate(ctx context.Context, platform build.Platform, bundleID, bundleVersion, buildNumber, uploadID string) (UpdateCheck, error) {
+func (u *Usecase) CheckUpdate(ctx context.Context, platform build.Platform, bundleID, bundleVersion, buildNumber string) (UpdateCheck, error) {
 	p, err := u.projectByPlatformBundle(ctx, project.Platform(platform), bundleID)
 	if err != nil {
 		return UpdateCheck{}, err
@@ -44,30 +44,28 @@ func (u *Usecase) CheckUpdate(ctx context.Context, platform build.Platform, bund
 	latest := builds[0]
 	return UpdateCheck{
 		Latest:          latest,
-		UpdateAvailable: latestIsNewer(latest, bundleVersion, buildNumber, uploadID),
+		UpdateAvailable: latestIsNewer(platform, latest, bundleVersion, buildNumber),
 	}, nil
 }
 
-// latestIsNewer reports whether latest should be offered to a client reporting
-// the given build. A matching upload_id is authoritative. Otherwise build
-// numbers are compared as dotted numbers, falling back to bundle versions.
-func latestIsNewer(latest *ent.Build, bundleVersion, buildNumber, uploadID string) bool {
-	if uploadID != "" {
-		return uploadID != latest.UploadID
+// latestIsNewer reports whether latest is newer than the client's version.
+// Each platform's own order decides: Android compares the version code
+// (build_number) first, since it refuses to install a lower one; iOS compares
+// CFBundleShortVersionString (bundle_version) first, since CFBundleVersion
+// often restarts with each version. A field that either side lacks, or that
+// is not dotted numeric, is skipped; when nothing decides, there is no update,
+// so a client never gets offered a build it cannot be shown to be older than.
+func latestIsNewer(platform build.Platform, latest *ent.Build, bundleVersion, buildNumber string) bool {
+	keys := [2][2]string{{latest.BundleVersion, bundleVersion}, {latest.BuildNumber, buildNumber}}
+	if platform == build.PlatformAndroid {
+		keys[0], keys[1] = keys[1], keys[0]
 	}
-	if cmp, ok := compareDottedVersions(latest.BuildNumber, buildNumber); ok {
-		if cmp != 0 {
+	for _, k := range keys {
+		if cmp, ok := compareDottedVersions(k[0], k[1]); ok && cmp != 0 {
 			return cmp > 0
 		}
-		if cmp, ok := compareDottedVersions(latest.BundleVersion, bundleVersion); ok {
-			return cmp > 0
-		}
-		return false
 	}
-	if cmp, ok := compareDottedVersions(latest.BundleVersion, bundleVersion); ok {
-		return cmp > 0
-	}
-	return latest.BuildNumber != buildNumber || latest.BundleVersion != bundleVersion
+	return false
 }
 
 // compareDottedVersions compares two dotted numeric versions such as "42" or

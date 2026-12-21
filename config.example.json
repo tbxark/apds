@@ -22,13 +22,9 @@
   "distribution": {
     "public_base_url": "https://apps.example.com",
     "download_base_urls": [],
-    "fileserver": {
-      "key_ttl_seconds": 300
-    },
     "database": {
       "path": "./var/apds.db",
-      "auto_migrate": true,
-      "worker_id": 1
+      "auto_migrate": true
     },
     "storage": {
       "root_dir": "./var/uploads"
@@ -36,7 +32,8 @@
     "upload": {
       "max_bytes": 536870912,
       "max_pending_per_token": 16,
-      "max_pending_total": 64
+      "max_pending_total": 64,
+      "grant_ttl_seconds": 300
     },
     "admin": {
       "username": "admin",

@@ -1,0 +1,37 @@
+syntax = "proto3";
+
+package distribution.v1;
+
+import "sphere/errors/errors.proto";
+
+// Errors shared by every distribution API. Error codes are unique across the
+// API: 1xxx here, 2xxx BuildError, 3xxx ProjectError, 4xxx TokenError.
+enum CommonError {
+  option (sphere.errors.default_status) = 500;
+
+  COMMON_ERROR_UNSPECIFIED = 0;
+  // 参数校验失败。
+  COMMON_ERROR_INVALID_PARAMETER = 1001 [(sphere.errors.options) = {
+    status: 400
+    reason: "INVALID_PARAMETER"
+    message: "Invalid parameter"
+  }];
+  // 缺失、格式错误、未知或已吊销的凭据。由鉴权中间件返回。
+  COMMON_ERROR_UNAUTHORIZED = 1002 [(sphere.errors.options) = {
+    status: 401
+    reason: "UNAUTHORIZED"
+    message: "Missing or invalid credentials"
+  }];
+  // 凭据无权执行该操作。
+  COMMON_ERROR_FORBIDDEN = 1003 [(sphere.errors.options) = {
+    status: 403
+    reason: "FORBIDDEN"
+    message: "Forbidden"
+  }];
+  // 存储读写删失败。
+  COMMON_ERROR_STORAGE_FAILURE = 1004 [(sphere.errors.options) = {
+    status: 500
+    reason: "STORAGE_FAILURE"
+    message: "Storage operation failed"
+  }];
+}

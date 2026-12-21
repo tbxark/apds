@@ -122,7 +122,7 @@ func TestErrorParserFallsBackToParseError(t *testing.T) {
 			name:        "generated proto error enum",
 			err:         distributionv1.BuildError_BUILD_ERROR_INVALID_FILE_TYPE,
 			wantStatus:  http.StatusBadRequest,
-			wantCode:    1003,
+			wantCode:    2002,
 			wantMessage: "Only .ipa and .apk files are accepted",
 		},
 		{

@@ -9,6 +9,7 @@ import (
 	"errors"
 	"io"
 	"net/http"
+	"net/netip"
 	"strings"
 	"time"
 
@@ -69,17 +70,36 @@ func noStore(ctx httpx.Context) {
 func sameOrigin(ctx httpx.Context) error {
 	native, ok := httpx.AsNativeContext[*stdx.Native](ctx)
 	if !ok || originProtection.Check(native.Request()) != nil {
-		return distributionv1.TokenError_TOKEN_ERROR_FORBIDDEN
+		return distributionv1.CommonError_COMMON_ERROR_FORBIDDEN
 	}
 	return nil
 }
 
 func credentialRateLimit() httpx.Middleware {
 	return ratelimiter.NewRateLimiter(func(ctx httpx.Context) string {
-		return ctx.ClientIP()
+		return rateLimitKey(ctx.ClientIP())
 	}, func(httpx.Context) (*rate.Limiter, time.Duration) {
 		return rate.NewLimiter(rate.Every(5*time.Second), 8), 5 * time.Minute
 	})
+}
+
+// rateLimitKey groups clients for the credential rate limit. An IPv6 client
+// usually holds a whole /64 and can pick any address in it, so the /64 is one
+// client; an IPv4 address, including one mapped into IPv6, is its own.
+func rateLimitKey(ip string) string {
+	addr, err := netip.ParseAddr(ip)
+	if err != nil {
+		return ip
+	}
+	addr = addr.Unmap()
+	if addr.Is4() {
+		return addr.String()
+	}
+	prefix, err := addr.WithZone("").Prefix(64)
+	if err != nil {
+		return ip
+	}
+	return prefix.String()
 }
 
 func (a *App) mountAdmin(root httpx.Router) {
@@ -108,7 +128,7 @@ func (a *App) login(ctx httpx.Context) error {
 		return err
 	}
 	if a.admin.passwordHash == "" {
-		return distributionv1.TokenError_TOKEN_ERROR_UNAUTHORIZED
+		return distributionv1.CommonError_COMMON_ERROR_UNAUTHORIZED
 	}
 	var body struct {
 		Username string `json:"username"`
@@ -116,13 +136,13 @@ func (a *App) login(ctx httpx.Context) error {
 	}
 	raw, err := io.ReadAll(io.LimitReader(ctx.BodyReader(), maxFormBytes+1))
 	if err != nil || len(raw) > maxFormBytes || json.Unmarshal(raw, &body) != nil {
-		return distributionv1.TokenError_TOKEN_ERROR_INVALID_PARAMETER
+		return distributionv1.CommonError_COMMON_ERROR_INVALID_PARAMETER
 	}
 	username := sha256.Sum256([]byte(body.Username))
 	userOK := subtle.ConstantTimeCompare(username[:], a.admin.username[:]) == 1
 	passwordOK := access.CheckAdminPassword(a.admin.bcryptHash, body.Password) // always run, so timing does not reveal the username
 	if !userOK || !passwordOK {
-		return distributionv1.TokenError_TOKEN_ERROR_UNAUTHORIZED
+		return distributionv1.CommonError_COMMON_ERROR_UNAUTHORIZED
 	}
 	if err := a.startAdminSession(ctx, a.admin.passwordHash); err != nil {
 		return err
@@ -173,14 +193,14 @@ func (a *App) clearAdminSession(ctx httpx.Context) error {
 func (a *App) requireAdmin(ctx httpx.Context) error {
 	session, err := ctx.Cookie(adminCookie)
 	if err != nil || session == "" {
-		return distributionv1.TokenError_TOKEN_ERROR_UNAUTHORIZED
+		return distributionv1.CommonError_COMMON_ERROR_UNAUTHORIZED
 	}
 	valid, err := a.uc.ValidateAdminSession(ctx.Context(), session, a.admin.accepts)
 	if err != nil {
 		return err
 	}
 	if !valid {
-		return distributionv1.TokenError_TOKEN_ERROR_UNAUTHORIZED
+		return distributionv1.CommonError_COMMON_ERROR_UNAUTHORIZED
 	}
 	return nil
 }
@@ -225,18 +245,18 @@ func (a *App) apiActor(ctx httpx.Context) (biz.UploadActor, error) {
 	}
 	scheme, secret, ok := strings.Cut(authorization, " ")
 	if !ok || !strings.EqualFold(scheme, "Bearer") || len(secret) != 40 || strings.ContainsAny(secret, " \t") {
-		return biz.UploadActor{}, distributionv1.TokenError_TOKEN_ERROR_UNAUTHORIZED
+		return biz.UploadActor{}, distributionv1.CommonError_COMMON_ERROR_UNAUTHORIZED
 	}
 	row, err := a.uc.Authenticate(ctx.Context(), secret)
 	if errors.Is(err, biz.ErrUnauthorized) {
-		return biz.UploadActor{}, distributionv1.TokenError_TOKEN_ERROR_UNAUTHORIZED
+		return biz.UploadActor{}, distributionv1.CommonError_COMMON_ERROR_UNAUTHORIZED
 	}
 	if err != nil {
 		return biz.UploadActor{}, err
 	}
 	route := ctx.FullPath()
-	if ctx.Method() != http.MethodPost || (route != "/v1/builds/uploads" && route != "/v1/builds/uploads/:upload_id/finalize") {
-		return biz.UploadActor{}, distributionv1.TokenError_TOKEN_ERROR_FORBIDDEN
+	if ctx.Method() != http.MethodPost || (route != "/v1/builds/uploads" && route != "/v1/builds/uploads/:upload_id/finalize" && route != "/v1/builds/uploads/:upload_id/cancel") {
+		return biz.UploadActor{}, distributionv1.CommonError_COMMON_ERROR_FORBIDDEN
 	}
 	return biz.UploadActor{TokenID: row.ID, ProjectID: row.ProjectID}, nil
 }

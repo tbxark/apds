@@ -76,7 +76,7 @@ func (u *Usecase) createStagedUpload(ctx context.Context, fileName string) (Uplo
 	}
 	uploadID := uuid.NewString()
 	key := "builds/" + uploadID + "/app" + ext
-	ttl := time.Duration(u.conf.FileServer.KeyTTLSeconds) * time.Second
+	ttl := u.conf.Upload.GrantTTL()
 	expiresAt := time.Now().Add(ttl).UTC()
 	auth, err := u.files.GenerateUploadAuth(ctx, storage.UploadAuthRequest{
 		FileName: "app" + ext,
@@ -158,14 +158,37 @@ func (u *Usecase) InspectStagedUpload(ctx context.Context, uploadID string) (Ins
 	}, nil
 }
 
-// CancelStagedUpload deletes an unfinalized staged upload and its stored files.
-func (u *Usecase) CancelStagedUpload(ctx context.Context, uploadID string) error {
+// CancelUpload discards an upload that was never published, with its stored
+// files. The administrator cancels console (staged) uploads; an upload token
+// cancels its own pending uploads, so a CI job can clean up after a failed
+// attempt instead of holding one of its pending slots until the sweep. An
+// upload that is already gone cancels successfully; a published build is never
+// touched.
+func (u *Usecase) CancelUpload(ctx context.Context, uploadID string) error {
 	actor := RequestUploadActor(ctx)
-	if !actor.Admin {
+	if !actor.Admin && actor.TokenID == 0 {
 		return ErrForbidden
 	}
 
 	defer u.store.lock(uploadID)()
+
+	if !actor.Admin {
+		row, err := u.byUploadID(ctx, uploadID)
+		if errors.Is(err, ErrBuildNotFound) {
+			// A console upload is the administrator's, not gone.
+			if _, stagedErr := u.stagedByUploadID(ctx, uploadID); stagedErr == nil {
+				return ErrForbidden
+			}
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+		if row.UploadTokenID != actor.TokenID || row.ProjectID != actor.ProjectID || row.Status != build.StatusPending {
+			return ErrForbidden
+		}
+		return u.deleteBuild(ctx, row)
+	}
 
 	row, err := u.stagedByUploadID(ctx, uploadID)
 	if errors.Is(err, ErrBuildNotFound) {
@@ -193,7 +216,7 @@ func (u *Usecase) finalizeStagedLocked(ctx context.Context, row *ent.StagedUploa
 		return nil, nil, false, err
 	}
 	if !exists {
-		if time.Since(time.Unix(parsedRow.CreatedAt, 0)) > time.Duration(u.conf.FileServer.KeyTTLSeconds)*time.Second+uploadGrace {
+		if time.Since(time.Unix(parsedRow.CreatedAt, 0)) > u.conf.Upload.GrantTTL()+uploadGrace {
 			return nil, nil, false, ErrUploadExpired
 		}
 		return nil, nil, false, ErrUploadNotReady
@@ -256,7 +279,7 @@ func (u *Usecase) ensureStagedParsedLocked(ctx context.Context, row *ent.StagedU
 
 	file, err := u.store.Client.DownloadFile(ctx, row.StorageKey)
 	if errors.Is(err, storageerr.ErrNotFound) {
-		if time.Since(time.Unix(row.CreatedAt, 0)) > time.Duration(u.conf.FileServer.KeyTTLSeconds)*time.Second+uploadGrace {
+		if time.Since(time.Unix(row.CreatedAt, 0)) > u.conf.Upload.GrantTTL()+uploadGrace {
 			return nil, nil, ErrUploadExpired
 		}
 		return nil, nil, ErrUploadNotReady

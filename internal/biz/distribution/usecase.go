@@ -69,7 +69,7 @@ func NewFileServer(conf config.Distribution, store *ArtifactStore) (*fileserver.
 	return fileserver.NewCDNAdapter(fileserver.Config{
 		PutBase:      conf.UploadBaseURL(),
 		GetBase:      conf.DownloadBaseURL(),
-		KeyTTL:       time.Duration(conf.FileServer.KeyTTLSeconds) * time.Second,
+		KeyTTL:       conf.Upload.GrantTTL(),
 		Dir:          "builds",
 		UploadNaming: storage.UploadNamingStrategyOriginal,
 	}, memory.NewByteCache(), store,
@@ -136,7 +136,7 @@ func (u *Usecase) CreateUpload(ctx context.Context, projectID int64, fileName st
 	}
 	uploadID := uuid.NewString()
 	key := "builds/" + uploadID + "/app" + ext
-	ttl := time.Duration(u.conf.FileServer.KeyTTLSeconds) * time.Second
+	ttl := u.conf.Upload.GrantTTL()
 	expiresAt := time.Now().Add(ttl).UTC()
 	auth, err := u.files.GenerateUploadAuth(ctx, storage.UploadAuthRequest{
 		FileName: "app" + ext,
@@ -175,25 +175,7 @@ func (u *Usecase) Finalize(ctx context.Context, uploadID string, opts FinalizeOp
 		return FinalizeResult{}, err
 	}
 
-	unlock := u.store.lock(uploadID)
-	var (
-		saved          *ent.Build
-		proj           *ent.Project
-		justReady      bool
-		projectCreated bool
-	)
-	saved, proj, justReady, err = u.finalizeLocked(ctx, uploadID, notes)
-	if errors.Is(err, ErrBuildNotFound) {
-		var staged *ent.StagedUpload
-		staged, err = u.stagedByUploadID(ctx, uploadID)
-		if err == nil {
-			saved, proj, projectCreated, err = u.finalizeStagedLocked(ctx, staged, notes, opts)
-			if err == nil {
-				justReady = true
-			}
-		}
-	}
-	unlock()
+	saved, proj, justReady, projectCreated, err := u.finalizeUnderLock(ctx, uploadID, notes, opts)
 	if err != nil {
 		return FinalizeResult{}, err
 	}
@@ -217,6 +199,22 @@ func (u *Usecase) Finalize(ctx context.Context, uploadID string, opts FinalizeOp
 	}, nil
 }
 
+// finalizeUnderLock holds the upload's lock for the whole finalize step, so a
+// panic while parsing cannot leave it held and wedge later requests.
+func (u *Usecase) finalizeUnderLock(ctx context.Context, uploadID, notes string, opts FinalizeOptions) (saved *ent.Build, proj *ent.Project, justReady, projectCreated bool, err error) {
+	defer u.store.lock(uploadID)()
+	saved, proj, justReady, err = u.finalizeLocked(ctx, uploadID, notes)
+	if !errors.Is(err, ErrBuildNotFound) {
+		return saved, proj, justReady, false, err
+	}
+	staged, err := u.stagedByUploadID(ctx, uploadID)
+	if err != nil {
+		return nil, nil, false, false, err
+	}
+	saved, proj, projectCreated, err = u.finalizeStagedLocked(ctx, staged, notes, opts)
+	return saved, proj, err == nil, projectCreated, err
+}
+
 func (u *Usecase) finalizeLocked(ctx context.Context, uploadID, notes string) (*ent.Build, *ent.Project, bool, error) {
 	row, err := u.byUploadID(ctx, uploadID)
 	if err != nil {
@@ -235,7 +233,7 @@ func (u *Usecase) finalizeLocked(ctx context.Context, uploadID, notes string) (*
 	}
 	file, err := u.store.Client.DownloadFile(ctx, row.StorageKey)
 	if errors.Is(err, storageerr.ErrNotFound) {
-		if time.Since(time.Unix(row.CreatedAt, 0)) > time.Duration(u.conf.FileServer.KeyTTLSeconds)*time.Second+uploadGrace {
+		if time.Since(time.Unix(row.CreatedAt, 0)) > u.conf.Upload.GrantTTL()+uploadGrace {
 			return nil, nil, false, ErrUploadExpired
 		}
 		return nil, nil, false, ErrUploadNotReady
@@ -248,8 +246,18 @@ func (u *Usecase) finalizeLocked(ctx context.Context, uploadID, notes string) (*
 			_ = file.Reader.Close()
 		}
 	}()
+	// discard removes an upload that can never be published, as the staged
+	// path does, so it does not hold a pending slot until the sweep.
+	discard := func(cause error) (*ent.Build, *ent.Project, bool, error) {
+		_ = file.Reader.Close()
+		file.Reader = nil
+		if err := u.deleteBuild(ctx, row); err != nil {
+			return nil, nil, false, err
+		}
+		return nil, nil, false, cause
+	}
 	if file.Size > u.conf.Upload.MaxBytes {
-		return nil, nil, false, ErrTooLarge
+		return discard(ErrTooLarge)
 	}
 	reader, ok := file.Reader.(io.ReaderAt)
 	if !ok {
@@ -261,19 +269,14 @@ func (u *Usecase) finalizeLocked(ctx context.Context, uploadID, notes string) (*
 			return nil, nil, false, ctx.Err()
 		}
 		log.Warn("package parse failed", log.String("upload_id", uploadID), log.String("platform", string(row.Platform)), log.Err(err))
-		return nil, nil, false, fmt.Errorf("%w: %v", ErrInvalidPackage, err)
+		return discard(fmt.Errorf("%w: %v", ErrInvalidPackage, err))
 	}
 	p, err := u.Project(ctx, row.ProjectID)
 	if err != nil {
 		return nil, nil, false, err
 	}
 	if parsed.BundleID != p.BundleID {
-		_ = file.Reader.Close()
-		file.Reader = nil
-		if err := u.deleteBuild(ctx, row); err != nil {
-			return nil, nil, false, err
-		}
-		return nil, nil, false, ErrIdentifierMismatch
+		return discard(ErrIdentifierMismatch)
 	}
 	iconKey := ""
 	if len(parsed.IconPNG) > 0 {

@@ -23,7 +23,7 @@ func (s *Service) CreateProject(ctx context.Context, req *distributionv1.CreateP
 	case distributionv1.Platform_PLATFORM_ANDROID:
 		platform = project.PlatformAndroid
 	default:
-		return nil, distributionv1.ProjectError_PROJECT_ERROR_INVALID_PARAMETER
+		return nil, distributionv1.CommonError_COMMON_ERROR_INVALID_PARAMETER
 	}
 	row, err := s.uc.CreateProject(ctx, distribution.CreateProjectInput{
 		Name:        req.GetName(),
@@ -183,7 +183,7 @@ func (s *Service) projectWithSummary(ctx context.Context, row *ent.Project) *dis
 func projectID(value string) (int64, error) {
 	id, err := strconv.ParseInt(value, 10, 64)
 	if err != nil || id <= 0 {
-		return 0, distributionv1.ProjectError_PROJECT_ERROR_INVALID_PARAMETER
+		return 0, distributionv1.CommonError_COMMON_ERROR_INVALID_PARAMETER
 	}
 	return id, nil
 }
@@ -226,7 +226,7 @@ func mapProject(err error) error {
 	case errors.Is(err, distribution.ErrWebhookFailed):
 		return distributionv1.ProjectError_PROJECT_ERROR_WEBHOOK_FAILED
 	case errors.Is(err, distribution.ErrInvalidParameter):
-		return distributionv1.ProjectError_PROJECT_ERROR_INVALID_PARAMETER
+		return distributionv1.CommonError_COMMON_ERROR_INVALID_PARAMETER
 	default:
 		return distributionv1.ProjectError_PROJECT_ERROR_UNSPECIFIED.Join(err)
 	}

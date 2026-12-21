@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/spf13/cobra"
 )
@@ -18,7 +19,12 @@ import (
 type buildResponse struct {
 	InstallURL string          `json:"install_url"`
 	Build      json.RawMessage `json:"build"`
+	Project    json.RawMessage `json:"project,omitempty"`
 }
+
+// maxNotesRunes matches the server's limit on release notes, checked before
+// the package is sent so a long changelog fails fast.
+const maxNotesRunes = 4000
 
 const uploadLong = `Upload an .ipa or .apk to the APDS server and print its installation link.
 
@@ -26,15 +32,18 @@ The upload uses the project upload token, so the build is published to the
 project that token belongs to. The server reads the platform and the app
 identifier from the package and rejects it if they do not match that project.
 The command asks the server for a one-time upload grant, sends the file, then
-finalizes the build. If any step fails, run the command again: every attempt
-requests a new grant.
+finalizes the build. If a step after the grant fails, the command cancels that
+upload so it does not count against the token's pending uploads. Run the
+command again to retry: every attempt requests a new grant.
 
 Server and token come from flags, environment variables or the config file;
 see 'apds --help' for the order. Release notes are optional and are shown with
 the build on the install page.
 
 On success the install URL is the only thing written to stdout (or, with
---json, one JSON object: {"install_url": "...", "build": {...}}). Progress and
+--json, one JSON object: {"install_url": "...", "build": {...},
+"project": {...}}, where project.project_url is the project's stable
+latest-version link). Progress and
 errors go to stderr. Exit status is 0 on success, 1 on failure, 2 for bad
 arguments or settings, and 3 when the server refuses the token.`
 
@@ -87,6 +96,9 @@ func runUpload(cmd *cobra.Command, g globals, path, notes, notesFile string) err
 		}
 		notes = strings.TrimSpace(string(raw))
 	}
+	if n := utf8.RuneCountInString(notes); n > maxNotesRunes {
+		return usageError(cmd, "release notes are %d characters; the limit is %d", n, maxNotesRunes)
+	}
 
 	ext := strings.ToLower(filepath.Ext(path))
 	if ext != ".ipa" && ext != ".apk" {
@@ -125,6 +137,14 @@ func runUpload(cmd *cobra.Command, g globals, path, notes, notesFile string) err
 	if created.UploadID == "" || created.UploadMethod != http.MethodPut || validateServer(created.UploadURL) != nil {
 		return &cliError{code: exitFail, err: errors.New("server returned an invalid upload grant")}
 	}
+	// From here on the server holds a pending upload for this grant; give it
+	// back on failure rather than leave it until the sweep.
+	succeeded := false
+	defer func() {
+		if !succeeded {
+			cancelUpload(cfg, created.UploadID)
+		}
+	}()
 	if created.MaxBytes > 0 && info.Size() > created.MaxBytes {
 		return &cliError{code: exitFail, err: fmt.Errorf("file is %d bytes, exceeding the %d-byte upload limit", info.Size(), created.MaxBytes)}
 	}
@@ -136,16 +156,12 @@ func runUpload(cmd *cobra.Command, g globals, path, notes, notesFile string) err
 	} else {
 		outln(stderr, "uploading package")
 	}
-	key, err := putFile(created.UploadURL, reader, info.Size())
+	err = putFile(created.UploadURL, reader, info.Size())
 	if progress != nil {
 		progress.Finish()
 	}
 	if err != nil {
 		return retryable(err)
-	}
-	wantKey := "builds/" + created.UploadID + "/app" + ext
-	if key != wantKey {
-		return &cliError{code: exitFail, err: fmt.Errorf("uploaded key %q, want %q", key, wantKey)}
 	}
 	outln(stderr, "finalizing")
 	var finalizePayload any
@@ -156,6 +172,7 @@ func runUpload(cmd *cobra.Command, g globals, path, notes, notesFile string) err
 	if err := cfg.request(http.MethodPost, "/v1/builds/uploads/"+url.PathEscape(created.UploadID)+"/finalize", finalizePayload, &done); err != nil {
 		return retryable(err)
 	}
+	succeeded = true
 	if done.InstallURL == "" {
 		return &cliError{code: exitFail, err: errors.New("server did not return an installation link")}
 	}
@@ -164,6 +181,13 @@ func runUpload(cmd *cobra.Command, g globals, path, notes, notesFile string) err
 	}
 	outln(stdout, done.InstallURL)
 	return nil
+}
+
+// cancelUpload asks the server to discard an upload after a failed attempt.
+// It is best effort: an upload it cannot reach is removed by the sweep, and
+// the server never cancels a build that was published.
+func cancelUpload(cfg settings, uploadID string) {
+	_ = cfg.request(http.MethodPost, "/v1/builds/uploads/"+url.PathEscape(uploadID)+"/cancel", nil, nil)
 }
 
 // retryable reports a failure after the upload grant was issued. The grant is

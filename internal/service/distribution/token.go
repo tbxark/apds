@@ -64,7 +64,7 @@ func (s *Service) ListTokens(ctx context.Context, req *distributionv1.ListTokens
 func (s *Service) RevokeToken(ctx context.Context, req *distributionv1.RevokeTokenRequest) (*distributionv1.RevokeTokenResponse, error) {
 	id, err := strconv.ParseInt(req.GetTokenId(), 10, 64)
 	if err != nil || id <= 0 {
-		return nil, distributionv1.TokenError_TOKEN_ERROR_INVALID_PARAMETER
+		return nil, distributionv1.CommonError_COMMON_ERROR_INVALID_PARAMETER
 	}
 	err = s.uc.RevokeToken(ctx, id)
 	if errors.Is(err, distribution.ErrTokenNotFound) {

@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/tbxark/apds/internal/pkg/access"
 )
@@ -205,5 +206,58 @@ func TestNewConfigRejectsInvalidTrustedProxy(t *testing.T) {
 	_, err := NewConfig(writeConfig(t, `{"api":{"http":{"trusted_proxies":["proxy.internal"]}}}`))
 	if err == nil || !strings.Contains(err.Error(), "api http: trusted_proxies") {
 		t.Fatalf("NewConfig() error = %v, want a api http trusted_proxies error", err)
+	}
+}
+
+func TestNewConfigReadsUploadGrantTTL(t *testing.T) {
+	for _, tc := range []struct {
+		name, distribution string
+		want               time.Duration
+		wantErr            string
+	}{
+		{"default", `{}`, 300 * time.Second, ""},
+		{"upload.grant_ttl_seconds", `{"upload":{"grant_ttl_seconds":120}}`, 120 * time.Second, ""},
+		{"old fileserver.key_ttl_seconds", `{"fileserver":{"key_ttl_seconds":90}}`, 90 * time.Second, ""},
+		{"both names", `{"fileserver":{"key_ttl_seconds":90},"upload":{"grant_ttl_seconds":120}}`, 0, "set only upload.grant_ttl_seconds"},
+		{"negative", `{"upload":{"grant_ttl_seconds":-1}}`, 0, "upload.grant_ttl_seconds"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			config, err := NewConfig(writeConfig(t, `{"distribution":`+tc.distribution+`}`))
+			if tc.wantErr != "" {
+				if err == nil || !strings.Contains(err.Error(), tc.wantErr) {
+					t.Fatalf("NewConfig() error = %v, want one mentioning %q", err, tc.wantErr)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got := config.Distribution.Upload.GrantTTL(); got != tc.want {
+				t.Fatalf("GrantTTL() = %v, want %v", got, tc.want)
+			}
+		})
+	}
+}
+
+func TestNewConfigRejectsAShortSigningSecret(t *testing.T) {
+	if _, err := NewConfig(writeConfig(t, `{"distribution":{"signing_secret":"changeme"}}`)); err == nil || !strings.Contains(err.Error(), "signing_secret") {
+		t.Fatalf("NewConfig() with a short signing secret = %v, want an error", err)
+	}
+	if _, err := NewConfig(writeConfig(t, `{"distribution":{"signing_secret":"`+strings.Repeat("a", 32)+`"}}`)); err != nil {
+		t.Fatalf("NewConfig() with a 32-character signing secret = %v", err)
+	}
+}
+
+func TestNewConfigRejectsABaseURLWithAPath(t *testing.T) {
+	for _, distribution := range []string{
+		`{"public_base_url":"https://apps.example.com/apds"}`,
+		`{"public_base_url":"https://apps.example.com","download_base_urls":["https://dl.example.com/x/"]}`,
+	} {
+		if _, err := NewConfig(writeConfig(t, `{"distribution":`+distribution+`}`)); err == nil || !strings.Contains(err.Error(), "without a path") {
+			t.Errorf("NewConfig(%s) = %v, want a path error", distribution, err)
+		}
+	}
+	if _, err := NewConfig(writeConfig(t, `{"distribution":{"public_base_url":"https://apps.example.com/"}}`)); err != nil {
+		t.Errorf("NewConfig() with a trailing slash = %v", err)
 	}
 }

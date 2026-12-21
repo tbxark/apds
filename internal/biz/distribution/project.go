@@ -251,7 +251,7 @@ func (u *Usecase) UpdateProjectAccess(ctx context.Context, id int64, password st
 	return p, err
 }
 
-func (u *Usecase) DeleteProject(ctx context.Context, id int64, force bool) error {
+func (u *Usecase) DeleteProject(ctx context.Context, id int64, force bool) (err error) {
 	if _, err := u.Project(ctx, id); err != nil {
 		return err
 	}
@@ -266,11 +266,25 @@ func (u *Usecase) DeleteProject(ctx context.Context, id int64, force bool) error
 	}
 	// Stop upload tokens first, so no new pending build appears while the
 	// project's builds are being removed. Uploads check their token on every PUT.
-	if _, err := u.db.Token.Update().
-		Where(token.ProjectIDEQ(id), token.RevokedAtEQ(0)).
-		SetRevokedAt(time.Now().Unix()).
-		Save(ctx); err != nil {
+	// If the delete then fails, the project stays, and so do its tokens.
+	active, err := u.db.Token.Query().Where(token.ProjectIDEQ(id), token.RevokedAtEQ(0)).IDs(ctx)
+	if err != nil {
 		return err
+	}
+	if len(active) > 0 {
+		if _, err := u.db.Token.Update().Where(token.IDIn(active...)).SetRevokedAt(time.Now().Unix()).Save(ctx); err != nil {
+			return err
+		}
+		defer func() {
+			if err == nil {
+				return
+			}
+			restore, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+			defer cancel()
+			if _, restoreErr := u.db.Token.Update().Where(token.IDIn(active...)).SetRevokedAt(0).Save(restore); restoreErr != nil {
+				log.Error("restoring upload tokens after a failed project delete", log.Int64("project_id", id), log.Err(restoreErr))
+			}
+		}()
 	}
 	// A project without a published build is deleted along with its pending
 	// uploads; a forced delete takes every build.

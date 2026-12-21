@@ -119,21 +119,21 @@ func mapBuild(err error) error {
 	case errors.Is(err, distribution.ErrBuildNotFound):
 		return distributionv1.BuildError_BUILD_ERROR_NOT_FOUND
 	case errors.Is(err, distribution.ErrForbidden):
-		return distributionv1.BuildError_BUILD_ERROR_FORBIDDEN
+		return distributionv1.CommonError_COMMON_ERROR_FORBIDDEN
 	case errors.Is(err, distribution.ErrProjectNotFound):
-		return distributionv1.BuildError_BUILD_ERROR_PROJECT_NOT_FOUND
+		return distributionv1.ProjectError_PROJECT_ERROR_NOT_FOUND
 	case errors.Is(err, distribution.ErrPlatformMismatch):
 		return distributionv1.BuildError_BUILD_ERROR_PLATFORM_MISMATCH
 	case errors.Is(err, distribution.ErrIdentifierMismatch):
 		return distributionv1.BuildError_BUILD_ERROR_IDENTIFIER_MISMATCH
 	case errors.Is(err, distribution.ErrDuplicateProject):
-		return distributionv1.BuildError_BUILD_ERROR_PROJECT_ALREADY_EXISTS
+		return distributionv1.ProjectError_PROJECT_ERROR_DUPLICATE
 	case errors.Is(err, distribution.ErrDuplicateSlug):
-		return distributionv1.BuildError_BUILD_ERROR_DUPLICATE_SLUG
+		return distributionv1.ProjectError_PROJECT_ERROR_DUPLICATE_SLUG
 	case errors.Is(err, distribution.ErrInvalidFileType):
 		return distributionv1.BuildError_BUILD_ERROR_INVALID_FILE_TYPE
 	case errors.Is(err, distribution.ErrInvalidParameter):
-		return distributionv1.BuildError_BUILD_ERROR_INVALID_PARAMETER
+		return distributionv1.CommonError_COMMON_ERROR_INVALID_PARAMETER
 	case errors.Is(err, distribution.ErrInvalidPackage):
 		return distributionv1.BuildError_BUILD_ERROR_INVALID_PACKAGE.Join(err)
 	case errors.Is(err, distribution.ErrUploadNotReady):
@@ -145,6 +145,6 @@ func mapBuild(err error) error {
 	case errors.Is(err, distribution.ErrTooManyUploads):
 		return distributionv1.BuildError_BUILD_ERROR_TOO_MANY_UPLOADS
 	default:
-		return distributionv1.BuildError_BUILD_ERROR_STORAGE_FAILURE.Join(err)
+		return distributionv1.CommonError_COMMON_ERROR_STORAGE_FAILURE.Join(err)
 	}
 }

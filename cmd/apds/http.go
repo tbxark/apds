@@ -59,18 +59,14 @@ func (s settings) request(method, target string, payload any, out any) error {
 	return do(req, out)
 }
 
-func putFile(target string, file io.Reader, size int64) (string, error) {
+func putFile(target string, file io.Reader, size int64) error {
 	req, err := http.NewRequest(http.MethodPut, target, io.NopCloser(file))
 	if err != nil {
-		return "", err
+		return err
 	}
 	req.ContentLength = size
 	req.Header.Set("Content-Type", "application/octet-stream")
-	var data struct {
-		Key string `json:"key"`
-	}
-	err = do(req, &data)
-	return data.Key, err
+	return do(req, nil)
 }
 
 func do(req *http.Request, out any) error {

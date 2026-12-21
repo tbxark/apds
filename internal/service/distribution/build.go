@@ -19,7 +19,7 @@ func (s *Service) CreateBuildUpload(ctx context.Context, req *distributionv1.Cre
 		var err error
 		id, err = projectID(req.GetProjectId())
 		if err != nil {
-			return nil, distributionv1.BuildError_BUILD_ERROR_INVALID_PARAMETER
+			return nil, distributionv1.CommonError_COMMON_ERROR_INVALID_PARAMETER
 		}
 	}
 	grant, err := s.uc.CreateUpload(ctx, id, req.GetFileName())
@@ -83,7 +83,7 @@ func (s *Service) FinalizeBuildUpload(ctx context.Context, req *distributionv1.F
 }
 
 func (s *Service) CancelBuildUpload(ctx context.Context, req *distributionv1.CancelBuildUploadRequest) (*distributionv1.CancelBuildUploadResponse, error) {
-	if err := s.uc.CancelStagedUpload(ctx, req.GetUploadId()); err != nil {
+	if err := s.uc.CancelUpload(ctx, req.GetUploadId()); err != nil {
 		return nil, mapBuild(err)
 	}
 	return &distributionv1.CancelBuildUploadResponse{UploadId: req.GetUploadId()}, nil

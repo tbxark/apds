@@ -1141,7 +1141,7 @@ export class Api<SecurityDataType extends unknown> {
       }),
 
     /**
-     * @description 取消未发布的暂存上传并立即清理制品文件（仅管理员）。
+     * @description 取消尚未发布的上传并立即清理制品文件。管理员取消控制台的暂存上传，上传令牌取消自己尚未确认的上传。上传已不存在时也返回成功；已发布的构建不受影响。
      *
      * @tags distribution.v1, distribution.v1.BuildService
      * @name BuildsUploadsCancelCreate

@@ -445,7 +445,6 @@ func startServerWith(t *testing.T, dir, address string, tune func(*config.Distri
 	conf := config.Distribution{
 		Database:      config.DatabaseConfig{Path: filepath.Join(dir, "apds.db"), AutoMigrate: true, WorkerID: 1},
 		Storage:       config.StorageConfig{RootDir: filepath.Join(dir, "uploads")},
-		FileServer:    config.FileServerConfig{KeyTTLSeconds: 300},
 		Upload:        config.UploadConfig{MaxBytes: 32 << 20},
 		PublicBaseURL: base,
 		Admin:         config.AdminConfig{Username: "admin", PasswordHash: testAdminHash(t)},
