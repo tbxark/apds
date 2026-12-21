@@ -15,7 +15,7 @@ import (
 
 // schemaDigest fingerprints the ent schema at SchemaVersion. When the schema
 // changes, raise SchemaVersion and replace this with the digest the test prints.
-const schemaDigest = "5f9428e904ce2990d50aad8692e660d7fca64963746c56e96a7599e106d33f94"
+const schemaDigest = "01f8e227393147ca318c32a8b03531ff28740723f1f50d145830f1144d55ca5e"
 
 func TestSchemaVersionMatchesSchema(t *testing.T) {
 	var b strings.Builder

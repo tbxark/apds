@@ -77,6 +77,7 @@ func (s *Service) UpdateProject(ctx context.Context, req *distributionv1.UpdateP
 		WebhookURL:         req.GetWebhookUrl(),
 		WebhookSecret:      req.GetWebhookSecret(),
 		ClearWebhookSecret: req.GetClearWebhookSecret(),
+		WebhookFormat:      req.GetWebhookFormat(),
 	})
 	if err != nil {
 		return nil, mapProject(err)
@@ -101,7 +102,7 @@ func (s *Service) TestProjectWebhook(ctx context.Context, req *distributionv1.Te
 	if err != nil {
 		return nil, err
 	}
-	res, err := s.uc.TestProjectWebhook(ctx, id, req.GetWebhookUrl(), req.GetWebhookSecret())
+	res, err := s.uc.TestProjectWebhook(ctx, id, req.GetWebhookUrl(), req.GetWebhookSecret(), req.GetWebhookFormat())
 	if err != nil {
 		if errors.Is(err, distribution.ErrWebhookFailed) {
 			return nil, distributionv1.ProjectError_PROJECT_ERROR_WEBHOOK_FAILED.JoinWithMessage(err.Error(), err)
@@ -202,6 +203,7 @@ func (s *Service) toProject(row *ent.Project, summary distribution.ProjectSummar
 		MaxBuilds:               int32(row.MaxBuilds),
 		WebhookUrl:              row.WebhookURL,
 		WebhookSecretConfigured: row.WebhookSecret != "",
+		WebhookFormat:           string(row.WebhookFormat),
 		ProjectUrl:              s.uc.ProjectURL(slug),
 		BuildCount:              summary.BuildCount,
 		TotalFileSize:           summary.TotalFileSize,

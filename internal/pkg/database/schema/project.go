@@ -31,6 +31,10 @@ func (Project) Fields() []ent.Field {
 		field.Int("max_builds").Default(0).NonNegative(),
 		field.String("webhook_url").Default("").Validate(validateWebhookURL),
 		field.String("webhook_secret").Default("").Sensitive().Validate(validateParsedText(256)),
+		field.Enum("webhook_format").
+			Values("json", "feishu", "dingtalk", "wecom", "slack").
+			Default("json").
+			Comment("Body of the publish webhook: APDS JSON, or a chat message for that service's bot."),
 		field.Int64("created_at").Immutable().DefaultFunc(func() int64 { return time.Now().Unix() }),
 		field.Int64("updated_at").DefaultFunc(func() int64 { return time.Now().Unix() }).UpdateDefault(func() int64 { return time.Now().Unix() }),
 	}

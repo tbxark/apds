@@ -6,7 +6,6 @@ import (
 	"crypto/hmac"
 	"crypto/sha256"
 	"encoding/hex"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -132,11 +131,12 @@ func (u *Usecase) dispatchBuildWebhook(p *ent.Project, row *ent.Build, uploadSou
 	}
 	targetURL := p.WebhookURL
 	secret := p.WebhookSecret
+	format := string(p.WebhookFormat)
 	payload := u.buildWebhookPayload("build.published", p, row, uploadSource)
 	go func() {
 		for attempt := 0; ; attempt++ {
 			ctx, cancel := context.WithTimeout(context.Background(), webhookTimeout)
-			res, err := u.sendWebhook(ctx, targetURL, secret, payload)
+			res, err := u.sendWebhook(ctx, targetURL, secret, format, payload)
 			cancel()
 			if err == nil {
 				log.Info("webhook delivered",
@@ -162,7 +162,7 @@ func (u *Usecase) dispatchBuildWebhook(p *ent.Project, row *ent.Build, uploadSou
 	}()
 }
 
-func (u *Usecase) TestProjectWebhook(ctx context.Context, projectID int64, overrideURL, overrideSecret string) (WebhookResult, error) {
+func (u *Usecase) TestProjectWebhook(ctx context.Context, projectID int64, overrideURL, overrideSecret, overrideFormat string) (WebhookResult, error) {
 	p, err := u.Project(ctx, projectID)
 	if err != nil {
 		return WebhookResult{}, err
@@ -181,8 +181,15 @@ func (u *Usecase) TestProjectWebhook(ctx context.Context, projectID int64, overr
 	if secret == "" {
 		secret = p.WebhookSecret
 	}
+	format := overrideFormat
+	if format == "" {
+		format = string(p.WebhookFormat)
+	}
+	if !validWebhookFormat(format) {
+		return WebhookResult{}, ErrInvalidParameter
+	}
 	payload := u.buildWebhookPayload("webhook.test", p, nil, "admin")
-	res, err := u.sendWebhook(ctx, targetURL, secret, payload)
+	res, err := u.sendWebhook(ctx, targetURL, secret, format, payload)
 	if err != nil {
 		return res, fmt.Errorf("%w: %v", ErrWebhookFailed, err)
 	}
@@ -227,19 +234,20 @@ func (u *Usecase) buildWebhookPayload(event string, p *ent.Project, row *ent.Bui
 	return payload
 }
 
-func (u *Usecase) sendWebhook(ctx context.Context, targetURL, secret string, payload WebhookPayload) (WebhookResult, error) {
-	body, err := json.Marshal(payload)
+func (u *Usecase) sendWebhook(ctx context.Context, targetURL, secret, format string, payload WebhookPayload) (WebhookResult, error) {
+	msg, err := renderWebhook(format, targetURL, secret, payload, time.Now())
 	if err != nil {
 		return WebhookResult{}, err
 	}
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, targetURL, bytes.NewReader(body))
+	body := msg.body
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, msg.url, bytes.NewReader(body))
 	if err != nil {
 		return WebhookResult{}, err
 	}
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("User-Agent", "APDS-Webhook/1.0")
 	req.Header.Set("X-APDS-Event", payload.Event)
-	if secret != "" {
+	if secret != "" && (format == "" || format == WebhookFormatJSON) {
 		mac := hmac.New(sha256.New, []byte(secret))
 		_, _ = mac.Write(body)
 		req.Header.Set("X-APDS-Signature", "sha256="+hex.EncodeToString(mac.Sum(nil)))
@@ -267,5 +275,5 @@ func (u *Usecase) sendWebhook(ctx context.Context, targetURL, secret string, pay
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
 		return res, fmt.Errorf("endpoint returned HTTP %d", resp.StatusCode)
 	}
-	return res, nil
+	return res, chatBodyError(format, snippet)
 }

@@ -249,6 +249,8 @@ export interface Distributionv1Project {
   total_downloads?: number;
   total_file_size?: number;
   updated_at?: TimestamppbTimestamp;
+  /** json, feishu, dingtalk, wecom or slack. */
+  webhook_format?: string;
   webhook_secret_configured?: boolean;
   webhook_url?: string;
 }
@@ -286,6 +288,8 @@ export interface Distributionv1RevokeTokenResponse {
 }
 
 export interface Distributionv1TestProjectWebhookRequest {
+  /** Optional override format; uses the saved webhook_format when empty. */
+  webhook_format?: string;
   /** Optional override secret; uses saved webhook_secret when empty. */
   webhook_secret?: string;
   /** Optional override URL; uses saved webhook_url when empty. */
@@ -338,6 +342,8 @@ export interface Distributionv1UpdateProjectRequest {
   max_builds?: number;
   name?: string;
   slug?: string;
+  /** json (the APDS payload), feishu, dingtalk, wecom or slack; empty keeps the current format. */
+  webhook_format?: string;
   /** When empty and clear_webhook_secret is false, keeps the existing secret. */
   webhook_secret?: string;
   webhook_url?: string;

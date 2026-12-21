@@ -31,7 +31,7 @@ type Handle struct {
 // The database records the version of the newest server that migrated it, and
 // a server refuses a database newer than itself, which is what an older binary
 // finds after a rollback that kept the upgraded database.
-const SchemaVersion = 1
+const SchemaVersion = 2
 
 const schemaVersionKey = "schema_version"
 

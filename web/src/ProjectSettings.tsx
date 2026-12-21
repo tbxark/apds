@@ -10,6 +10,7 @@ import { InputGroup, InputGroupAddon, InputGroupInput } from '@/components/ui/in
 import { Label } from '@/components/ui/label'
 import { RadioGroup, RadioGroupItem } from '@/components/ui/radio-group'
 import { Textarea } from '@/components/ui/textarea'
+import { Select, SelectContent, SelectGroup, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import {
   AlertDialog,
   AlertDialogAction,
@@ -42,6 +43,7 @@ export function ProjectSettings({
   const [slug, setSlug] = useState(project.slug ?? '')
   const [maxBuilds, setMaxBuilds] = useState(String(project.max_builds ?? 0))
   const [webhookUrl, setWebhookUrl] = useState(project.webhook_url ?? '')
+  const [webhookFormat, setWebhookFormat] = useState<WebhookFormat>(asWebhookFormat(project.webhook_format))
   const [webhookSecret, setWebhookSecret] = useState('')
   const [clearSecret, setClearSecret] = useState(false)
   const [savingMeta, setSavingMeta] = useState(false)
@@ -94,6 +96,7 @@ export function ProjectSettings({
         webhook_url: webhookUrl.trim(),
         webhook_secret: webhookSecret,
         clear_webhook_secret: clearSecret,
+        webhook_format: webhookFormat,
       })
       const updated = data.data?.project
       if (!updated) throw new Error(t('psettings.noUpdated'))
@@ -117,6 +120,7 @@ export function ProjectSettings({
       const { data } = await client.v1.projectsWebhookTestCreate(project.id, {
         webhook_url: webhookUrl.trim(),
         webhook_secret: webhookSecret,
+        webhook_format: webhookFormat,
       })
       if (data.data) {
         setWebhookResult(data.data)
@@ -234,6 +238,22 @@ export function ProjectSettings({
           </CardHeader>
           <CardContent className="grid grid-cols-1 gap-4">
             <div className="grid gap-2">
+              <Label htmlFor="webhook-format">{t('psettings.webhook.format')}</Label>
+              <Select value={webhookFormat} onValueChange={value => setWebhookFormat(asWebhookFormat(value))}>
+                <SelectTrigger id="webhook-format" className="w-full sm:w-64"><SelectValue /></SelectTrigger>
+                <SelectContent>
+                  <SelectGroup>
+                    {webhookFormats.map(format => (
+                      <SelectItem key={format} value={format}>{t(`psettings.webhook.formats.${format}`)}</SelectItem>
+                    ))}
+                  </SelectGroup>
+                </SelectContent>
+              </Select>
+              <p className="text-xs leading-5 text-muted-foreground">
+                {webhookFormat === 'json' ? t('psettings.webhook.formatHintJson') : t('psettings.webhook.formatHintChat')}
+              </p>
+            </div>
+            <div className="grid gap-2">
               <Label htmlFor="webhook-url">{t('psettings.webhook.url')}</Label>
               <Input
                 id="webhook-url"
@@ -259,7 +279,9 @@ export function ProjectSettings({
                 value={webhookSecret}
                 disabled={clearSecret}
                 onChange={e => setWebhookSecret(e.target.value)}
-                placeholder={project.webhook_secret_configured ? t('psettings.webhook.secretKeep') : t('psettings.webhook.secretNew')}
+                placeholder={project.webhook_secret_configured
+                  ? t('psettings.webhook.secretKeep')
+                  : webhookFormat === 'json' ? t('psettings.webhook.secretNew') : t('psettings.webhook.secretNewChat')}
                 maxLength={256}
               />
               {project.webhook_secret_configured ? (
@@ -412,4 +434,11 @@ export function ProjectSettings({
       </div>
     </div>
   )
+}
+
+const webhookFormats = ['json', 'feishu', 'dingtalk', 'wecom', 'slack'] as const
+type WebhookFormat = (typeof webhookFormats)[number]
+
+function asWebhookFormat(value?: string): WebhookFormat {
+  return webhookFormats.find(format => format === value) ?? 'json'
 }

@@ -72,6 +72,8 @@ message Project {
   string latest_install_url = 16;
   google.protobuf.Timestamp created_at = 17;
   google.protobuf.Timestamp updated_at = 18;
+  // json, feishu, dingtalk, wecom or slack.
+  string webhook_format = 19;
 }
 
 message CreateProjectRequest {
@@ -127,6 +129,17 @@ message UpdateProjectRequest {
   // When empty and clear_webhook_secret is false, keeps the existing secret.
   string webhook_secret = 7 [(buf.validate.field).string.max_len = 256];
   bool clear_webhook_secret = 8;
+  // json (the APDS payload), feishu, dingtalk, wecom or slack; empty keeps the current format.
+  string webhook_format = 9 [(buf.validate.field).string = {
+    in: [
+      "",
+      "json",
+      "feishu",
+      "dingtalk",
+      "wecom",
+      "slack"
+    ]
+  }];
 }
 
 message UpdateProjectResponse {
@@ -155,6 +168,17 @@ message TestProjectWebhookRequest {
   string webhook_url = 2 [(buf.validate.field).string.max_len = 1024];
   // Optional override secret; uses saved webhook_secret when empty.
   string webhook_secret = 3 [(buf.validate.field).string.max_len = 256];
+  // Optional override format; uses the saved webhook_format when empty.
+  string webhook_format = 4 [(buf.validate.field).string = {
+    in: [
+      "",
+      "json",
+      "feishu",
+      "dingtalk",
+      "wecom",
+      "slack"
+    ]
+  }];
 }
 
 message TestProjectWebhookResponse {

@@ -42,6 +42,9 @@ type UpdateProjectInput struct {
 	WebhookURL         string
 	WebhookSecret      string
 	ClearWebhookSecret bool
+	// WebhookFormat is one of the WebhookFormat constants; empty keeps the
+	// current format.
+	WebhookFormat string
 }
 
 type ProjectSummary struct {
@@ -149,6 +152,9 @@ func (u *Usecase) UpdateProject(ctx context.Context, in UpdateProjectInput) (*en
 	if err := validateWebhookTarget(webhookURL); err != nil {
 		return nil, ErrInvalidParameter
 	}
+	if in.WebhookFormat != "" && !validWebhookFormat(in.WebhookFormat) {
+		return nil, ErrInvalidParameter
+	}
 	slug, err := u.allocateSlug(ctx, in.Slug, name, p.BundleID, string(p.Platform), p.ID)
 	if err != nil {
 		return nil, err
@@ -159,6 +165,9 @@ func (u *Usecase) UpdateProject(ctx context.Context, in UpdateProjectInput) (*en
 		SetSlug(slug).
 		SetMaxBuilds(in.MaxBuilds).
 		SetWebhookURL(webhookURL)
+	if in.WebhookFormat != "" {
+		update.SetWebhookFormat(project.WebhookFormat(in.WebhookFormat))
+	}
 	switch {
 	case in.ClearWebhookSecret:
 		update.SetWebhookSecret("")

@@ -51,6 +51,16 @@ describe('ProjectSettings', () => {
     expect(handlers.projectsUpdate).toHaveBeenCalledWith('100', expect.objectContaining({ max_builds: 2 }))
   })
 
+  it('sends the chosen webhook message format', async () => {
+    const { handlers, user } = setup(0)
+    expect(screen.getByText('Sends the APDS JSON payload, for your own receiver.')).toBeInTheDocument()
+    await user.click(screen.getByLabelText('Message format'))
+    await user.click(await screen.findByRole('option', { name: 'DingTalk bot' }))
+    expect(screen.getByText(/Sends a chat message with the version/)).toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: 'Save project and webhook' }))
+    await waitFor(() => expect(handlers.projectsUpdate).toHaveBeenCalledWith('100', expect.objectContaining({ webhook_format: 'dingtalk' })))
+  })
+
   it('saves without asking when no build would be deleted', async () => {
     const { handlers, user } = setup(2)
     await setLimit(user, '2')

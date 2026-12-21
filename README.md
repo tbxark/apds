@@ -263,7 +263,9 @@ From the project page, administrators can:
 
 A project's publish webhook is sent by the server, and the "test" button shows the start of the response. By default it may not reach loopback, private, link-local, or carrier-grade NAT addresses, checked at connection time so a host name cannot be redirected to one; set `distribution.webhook.allow_private` to `true` to deliver to an internal service. A delivery that gets no answer, or an HTTP 408, 429, or 5xx, is retried twice (after 1 and 5 seconds); other responses are final. Failures are written to the log.
 
-Each delivery is a `POST` with a JSON body and these headers:
+A project's webhook has a **message format**. **APDS JSON** (the default) sends the payload below, for a receiver you write. **Feishu / Lark**, **DingTalk** and **WeCom** bots get a Chinese chat message, and a **Slack** incoming webhook an English one: app name, version and build, platform, the first 500 characters of the release notes, and the install link. Paste the bot's webhook URL. For Feishu and DingTalk, the signing secret is the bot's own (加签) secret, applied the way that service expects; WeCom and Slack keep their credentials in the URL. These services answer HTTP 200 even when they reject a message, so APDS also reads the error code in their reply, and the test button shows the bot's reason, such as a signature mismatch.
+
+With the APDS JSON format, each delivery is a `POST` with a JSON body and these headers:
 
 - `X-APDS-Event`: `build.published` when a build becomes ready, or `webhook.test` from the test button (which has no `build` field);
 - `X-APDS-Signature`: present when the project has a signing secret; `sha256=` followed by the hex HMAC-SHA256 of the raw request body, keyed with the secret. Compute it over the bytes you received, before parsing, and compare in constant time.

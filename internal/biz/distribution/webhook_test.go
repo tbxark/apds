@@ -22,7 +22,7 @@ func TestWebhookClientRefusesPrivateAddressesByDefault(t *testing.T) {
 	payload := WebhookPayload{Event: "webhook.test"}
 
 	s.uc.webhookClient = newWebhookClient(false)
-	if _, err := s.uc.sendWebhook(s.ctx, server.URL, "", payload); err == nil {
+	if _, err := s.uc.sendWebhook(s.ctx, server.URL, "", "", payload); err == nil {
 		t.Fatal("a loopback target was reached with allow_private off")
 	}
 	if hits.Load() != 0 {
@@ -30,7 +30,7 @@ func TestWebhookClientRefusesPrivateAddressesByDefault(t *testing.T) {
 	}
 
 	s.uc.webhookClient = newWebhookClient(true)
-	if _, err := s.uc.sendWebhook(s.ctx, server.URL, "", payload); err != nil {
+	if _, err := s.uc.sendWebhook(s.ctx, server.URL, "", "", payload); err != nil {
 		t.Fatalf("allow_private on: %v", err)
 	}
 	if hits.Load() != 1 {
@@ -104,7 +104,7 @@ func TestWebhookDoesNotRetryAClientError(t *testing.T) {
 // not copy it into the error shown in the console or written to the log.
 func TestWebhookFailureDoesNotRevealTheURL(t *testing.T) {
 	s, p := newDeleteSite(t)
-	_, err := s.uc.TestProjectWebhook(s.ctx, p.ID, "http://127.0.0.1:1/robot/send?access_token=s3cr3t-token", "")
+	_, err := s.uc.TestProjectWebhook(s.ctx, p.ID, "http://127.0.0.1:1/robot/send?access_token=s3cr3t-token", "", "")
 	if err == nil {
 		t.Fatal("delivery to a refused address succeeded")
 	}
