@@ -13,6 +13,7 @@ import (
 	"net"
 	"net/http"
 	"net/netip"
+	"net/url"
 	"strconv"
 	"strings"
 	"syscall"
@@ -247,6 +248,12 @@ func (u *Usecase) sendWebhook(ctx context.Context, targetURL, secret string, pay
 	resp, err := u.webhookClient.Do(req)
 	elapsed := time.Since(start).Milliseconds()
 	if err != nil {
+		// *url.Error quotes the whole URL, and chat webhooks keep their
+		// credentials in its path or query. Keep only the cause, which
+		// names at most the host, out of logs and API errors.
+		if urlErr, ok := errors.AsType[*url.Error](err); ok {
+			err = urlErr.Err
+		}
 		return WebhookResult{DurationMs: elapsed}, err
 	}
 	defer func() { _ = resp.Body.Close() }()

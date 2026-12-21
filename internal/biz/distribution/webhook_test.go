@@ -3,6 +3,7 @@ package distribution
 import (
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -96,5 +97,18 @@ func TestWebhookGivesUpAfterTheRetriesRunOut(t *testing.T) {
 func TestWebhookDoesNotRetryAClientError(t *testing.T) {
 	if got := deliver(t, 400, 200); got != 1 {
 		t.Fatalf("requests = %d, want 1", got)
+	}
+}
+
+// Chat webhooks carry their credentials in the URL; a failed delivery must
+// not copy it into the error shown in the console or written to the log.
+func TestWebhookFailureDoesNotRevealTheURL(t *testing.T) {
+	s, p := newDeleteSite(t)
+	_, err := s.uc.TestProjectWebhook(s.ctx, p.ID, "http://127.0.0.1:1/robot/send?access_token=s3cr3t-token", "")
+	if err == nil {
+		t.Fatal("delivery to a refused address succeeded")
+	}
+	if strings.Contains(err.Error(), "s3cr3t-token") || strings.Contains(err.Error(), "/robot/send") {
+		t.Fatalf("webhook error reveals the URL: %v", err)
 	}
 }
