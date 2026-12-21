@@ -1,0 +1,37 @@
+# Builds the apds CLI for each platform when a v* tag is pushed
+# (.github/workflows/release.yml). The server ships as the Docker image.
+# Archive names carry no version, so the newest release is always at
+# https://github.com/tbxark/apds/releases/latest/download/apds_<os>_<arch>.tar.gz
+version: 2
+project_name: apds
+
+builds:
+  - id: apds
+    main: ./cmd/apds
+    binary: apds
+    env:
+      - CGO_ENABLED=0
+    flags:
+      - -trimpath
+    ldflags:
+      - -s -w -X main.buildVersion={{ .Tag }}
+    goos: [linux, darwin, windows]
+    goarch: [amd64, arm64]
+
+archives:
+  - id: apds
+    ids: [apds]
+    name_template: "apds_{{ .Os }}_{{ .Arch }}"
+    formats: [tar.gz]
+    format_overrides:
+      - goos: windows
+        formats: [zip]
+    files:
+      - LICENSE
+      - README.md
+
+checksum:
+  name_template: checksums.txt
+
+changelog:
+  use: github

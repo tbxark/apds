@@ -303,6 +303,15 @@ The `apds` CLI uploads builds from a terminal or a CI job. `apds --help`, `apds 
 
 ### Install
 
+Each release has prebuilt binaries for Linux, macOS and Windows on amd64 and arm64, with a `checksums.txt`. The archive names carry no version, so the newest one is always at the same URL:
+
+```sh
+curl -fsSL https://github.com/tbxark/apds/releases/latest/download/apds_linux_amd64.tar.gz | tar -xz apds
+sudo install apds /usr/local/bin/
+```
+
+[`scripts/install-cli.sh DIR`](scripts/install-cli.sh) does the same for the current platform, checks the checksum, and falls back to `go install` when there is no release binary. With Go installed you can also build it yourself:
+
 ```sh
 go install github.com/tbxark/apds/cmd/apds@latest
 ```
@@ -343,6 +352,23 @@ apds --json upload --notes-file CHANGELOG.txt path/to/App.apk
 The connection flags `--server`, `--token-file`, `--config`, and `--json` can go before or after the command. Use the token that belongs to the package's project. APDS checks the platform and the identifier parsed from the package before it publishes the build. Once the upload is confirmed, the CLI prints the installation link. With `--json` it prints the build as JSON, and on failure it exits with a non-zero status.
 
 Ready-to-copy Android and iOS build-and-upload scripts live in [`examples/build-upload`](examples/build-upload/).
+
+### GitHub Actions
+
+The repository is also a GitHub Action that installs the CLI and uploads a build. It sets the `install-url` output:
+
+```yaml
+- uses: tbxark/apds@master # pin a release tag, such as @v1.0.0, once one exists
+  id: apds
+  with:
+    server: https://apps.example.com
+    token: ${{ secrets.APDS_TOKEN }}
+    file: build/App.ipa
+    notes: ${{ github.event.head_commit.message }}
+- run: echo "Install from ${{ steps.apds.outputs.install-url }}"
+```
+
+It downloads the release binary for the tag it runs at, or the latest release for a branch, and builds the CLI with `go install` when no release binary exists.
 
 ### Errors
 

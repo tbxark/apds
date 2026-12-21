@@ -1,0 +1,52 @@
+name: APDS upload
+description: Upload an .ipa or .apk to an APDS server and output its installation link.
+branding:
+  icon: upload-cloud
+  color: blue
+
+inputs:
+  server:
+    description: APDS server URL, for example https://apps.example.com
+    required: true
+  token:
+    description: The project's upload token. Pass it from a secret.
+    required: true
+  file:
+    description: Path to the .ipa or .apk to upload.
+    required: true
+  notes:
+    description: Release notes, at most 4000 characters.
+    required: false
+    default: ''
+  version:
+    description: CLI version to use, a release tag such as v1.0.0. Defaults to the ref this action runs at, or the latest release.
+    required: false
+    default: ''
+
+outputs:
+  install-url:
+    description: The installation link of the uploaded build.
+    value: ${{ steps.upload.outputs.install-url }}
+
+runs:
+  using: composite
+  steps:
+    - name: Install the apds CLI
+      shell: bash
+      env:
+        WANTED: ${{ inputs.version || github.action_ref }}
+      run: '"$GITHUB_ACTION_PATH/scripts/install-cli.sh" "$RUNNER_TEMP/apds-cli"'
+    - name: Upload
+      id: upload
+      shell: bash
+      env:
+        APDS_SERVER: ${{ inputs.server }}
+        APDS_TOKEN: ${{ inputs.token }}
+        APDS_NOTES: ${{ inputs.notes }}
+        APDS_FILE: ${{ inputs.file }}
+      run: |
+        set -euo pipefail
+        result=$("$RUNNER_TEMP/apds-cli/apds" upload --json --notes "$APDS_NOTES" "$APDS_FILE")
+        url=$(printf '%s' "$result" | jq -r .install_url)
+        echo "install-url=$url" >> "$GITHUB_OUTPUT"
+        echo "Installation link: $url"

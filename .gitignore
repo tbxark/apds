@@ -176,3 +176,6 @@ go.work.sum
 /.zcode/skills
 skills-lock.json
 /.commandcode/taste
+
+# GoReleaser output
+/dist/
