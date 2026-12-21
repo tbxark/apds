@@ -24,8 +24,11 @@ import (
 )
 
 const (
-	unlockLifetime        = 30 * time.Minute
-	downloadGrantLifetime = 5 * time.Minute
+	unlockLifetime = 30 * time.Minute
+	// downloadGrantLifetime is how long the manifest and package links on a
+	// password-protected install page work. It outlasts a slow download and
+	// its resumes, and a password change still revokes them at once.
+	downloadGrantLifetime = time.Hour
 	downloadGrantParam    = "grant"
 	projectHistoryLimit   = 10
 )
@@ -150,7 +153,7 @@ func (a *App) projectInstallPage(ctx httpx.Context) error {
 	latest := builds[0]
 	grant := ""
 	if p.PasswordHash != "" {
-		grant = a.grants.Issue("download", latest.UploadID, p.AccessVersion, earliest(unlockExpires, now.Add(downloadGrantLifetime)))
+		grant = a.grants.Issue("download", latest.UploadID, p.AccessVersion, now.Add(downloadGrantLifetime))
 	}
 	base := a.baseURL(ctx)
 	shareURL := a.uc.ProjectURLAt(base, p.Slug)
@@ -338,7 +341,7 @@ func (a *App) resolveDownloadGrant(ctx httpx.Context, row *ent.Build, p *ent.Pro
 	if expires.IsZero() {
 		return "", true
 	}
-	return a.grants.Issue("download", row.UploadID, p.AccessVersion, earliest(expires, now.Add(downloadGrantLifetime))), false
+	return a.grants.Issue("download", row.UploadID, p.AccessVersion, now.Add(downloadGrantLifetime)), false
 }
 
 func (a *App) canDownload(row *ent.Build, p *ent.Project, grant string) bool {
@@ -424,13 +427,6 @@ func preferLang(ctx httpx.Context) string {
 
 func unlockCookieName(projectID string) string {
 	return "apds_unlock_" + projectID
-}
-
-func earliest(a, b time.Time) time.Time {
-	if a.Before(b) {
-		return a
-	}
-	return b
 }
 
 func installError(ctx httpx.Context, err error) error {
