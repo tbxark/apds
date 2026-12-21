@@ -261,3 +261,26 @@ func TestNewConfigRejectsABaseURLWithAPath(t *testing.T) {
 		t.Errorf("NewConfig() with a trailing slash = %v", err)
 	}
 }
+
+func TestNewConfigChecksTheBackupSchedule(t *testing.T) {
+	conf, err := NewConfig(writeConfig(t, `{"distribution":{"backup":{"dir":"/srv/apds-backups"}}}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if b := conf.Distribution.Backup; !b.Enabled() || b.IntervalHours != 24 || b.Keep != 7 {
+		t.Fatalf("backup = %+v, want daily backups keeping 7", b)
+	}
+	if conf, err := NewConfig(writeConfig(t, `{}`)); err != nil || conf.Distribution.Backup.Enabled() {
+		t.Fatalf("backups must be off by default: %+v, %v", conf.Distribution.Backup, err)
+	}
+	for _, backup := range []string{
+		`{"dir":"/srv/b","interval_hours":0}`,
+		`{"dir":"/srv/b","keep":0}`,
+		`{"dir":"./var/uploads/backups"}`, // inside the default storage root
+		`{"dir":"./var"}`,                 // contains the storage root and database
+	} {
+		if _, err := NewConfig(writeConfig(t, `{"distribution":{"backup":`+backup+`}}`)); err == nil || !strings.Contains(err.Error(), "backup") {
+			t.Errorf("NewConfig(backup %s) = %v, want a backup error", backup, err)
+		}
+	}
+}

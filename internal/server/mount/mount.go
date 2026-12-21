@@ -8,6 +8,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/tbxark/apds/internal/backup"
+
 	"github.com/go-sphere/httpx"
 	"github.com/go-sphere/sphere/log"
 	"github.com/go-sphere/sphere/server/httpz"
@@ -39,9 +41,11 @@ type App struct {
 	http      httpsrv.Options
 	proxies   []string
 	stopSweep func()
-	admin     adminAuth
-	grants    access.Signer
-	limit     httpx.Middleware // one per-IP budget shared by every credential-taking route
+	// stopBackup ends the backup schedule; nil when backups are off.
+	stopBackup func()
+	admin      adminAuth
+	grants     access.Signer
+	limit      httpx.Middleware // one per-IP budget shared by every credential-taking route
 }
 
 func NewLifecycle(service *distsvc.Service, uc *biz.Usecase, files *fileserver.FileServer, db *database.Handle, pages *installpage.Renderer, conf config.Distribution, http api.Config) (api.Lifecycle, error) {
@@ -110,7 +114,32 @@ func (a *App) start(engine httpx.Engine) {
 			<-done
 		}
 	}
+	if a.conf.Backup.Enabled() {
+		a.stopBackup = a.startBackups()
+	}
 	a.warnDeployment()
+}
+
+// startBackups runs the configured backup schedule and returns its stop func.
+func (a *App) startBackups() func() {
+	schedule := backup.Schedule{
+		Dir:          a.conf.Backup.Dir,
+		Interval:     time.Duration(a.conf.Backup.IntervalHours) * time.Hour,
+		Keep:         a.conf.Backup.Keep,
+		DatabasePath: a.conf.Database.Path,
+		StorageRoot:  a.conf.Storage.RootDir,
+		Version:      config.BuildVersion,
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		schedule.Loop(ctx)
+	}()
+	return func() {
+		cancel()
+		<-done
+	}
 }
 
 type PackageUploadResponse = httpz.DataResponse[fileserver.UploadResult]
@@ -144,6 +173,9 @@ func (a *App) mountUploader(route httpx.Router) {
 func (a *App) stop() error {
 	if a.stopSweep != nil {
 		a.stopSweep()
+	}
+	if a.stopBackup != nil {
+		a.stopBackup()
 	}
 	return errors.Join(a.files.Close(), a.db.Close())
 }

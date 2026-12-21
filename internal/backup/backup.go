@@ -32,6 +32,10 @@ type Options struct {
 	StorageRoot  string
 	Dest         string
 	Version      string // recorded in the manifest
+	// LinkFrom is an earlier backup directory. A package that is there with
+	// the same size is hard-linked instead of copied: packages never change
+	// once stored, so snapshots can share them and each stays complete.
+	LinkFrom string
 }
 
 // Result summarizes one run.
@@ -39,6 +43,7 @@ type Result struct {
 	DatabaseBytes int64
 	FilesCopied   int
 	FilesSkipped  int // already in Dest with the same size
+	FilesLinked   int // hard-linked from LinkFrom
 	BytesCopied   int64
 	ReadyKeys     int // files the snapshot's published builds need
 }
@@ -111,7 +116,11 @@ func Run(ctx context.Context, opts Options) (Result, error) {
 		result.DatabaseBytes = info.Size()
 	}
 
-	if err := copyFiles(ctx, root, filepath.Join(dest, UploadsDir), &result); err != nil {
+	linkFrom := ""
+	if opts.LinkFrom != "" {
+		linkFrom = filepath.Join(opts.LinkFrom, UploadsDir)
+	}
+	if err := copyFiles(ctx, root, filepath.Join(dest, UploadsDir), linkFrom, &result); err != nil {
 		return result, err
 	}
 
@@ -203,7 +212,7 @@ func writeAtomic(path string, data []byte) error {
 	return os.Rename(tmp, path)
 }
 
-func copyFiles(ctx context.Context, from, to string, result *Result) error {
+func copyFiles(ctx context.Context, from, to, linkFrom string, result *Result) error {
 	return filepath.WalkDir(from, func(path string, entry fs.DirEntry, walkErr error) error {
 		if walkErr != nil {
 			if errors.Is(walkErr, fs.ErrNotExist) {
@@ -235,6 +244,15 @@ func copyFiles(ctx context.Context, from, to string, result *Result) error {
 		if existing, err := os.Stat(target); err == nil && existing.Size() == info.Size() {
 			result.FilesSkipped++
 			return nil
+		}
+		if linkFrom != "" {
+			// Falls back to a copy when the link fails, for example across
+			// file systems.
+			earlier := filepath.Join(linkFrom, rel)
+			if prev, err := os.Stat(earlier); err == nil && prev.Size() == info.Size() && os.Link(earlier, target) == nil {
+				result.FilesLinked++
+				return nil
+			}
 		}
 		n, err := copyFile(path, target)
 		if errors.Is(err, fs.ErrNotExist) {

@@ -47,6 +47,7 @@ The server reads a JSON config file. [`config.example.json`](config.example.json
 | `distribution.upload.max_bytes` | Upload size limit. The default is 512 MiB. |
 | `distribution.upload.max_pending_per_token`, `max_pending_total` | How many uploads may wait to be finalized, for one upload token and for the server overall (defaults 16 and 64). Each can hold up to `max_bytes` on disk until the hourly sweep removes it after `sweep.pending_ttl_seconds`, so these cap the space a leaked token can fill. Further requests get HTTP 429. |
 | `distribution.upload.grant_ttl_seconds` | How long an upload URL stays valid after the console or the CLI asks for one. The default is 300. Configs from earlier versions may set it as `fileserver.key_ttl_seconds`, which is still read; set only one of the two. |
+| `distribution.backup.dir`, `interval_hours`, `keep` | [Scheduled backups](#scheduled-backups). Off while `dir` is empty; otherwise a backup every `interval_hours` (default 24, 1..720), keeping the newest `keep` (default 7). |
 | `distribution.sweep.enabled`, `interval_seconds`, `pending_ttl_seconds` | The periodic sweep, on by default and run every 3600 seconds, removes uploads that were never finalized once they are `pending_ttl_seconds` old (default 86400, at least `grant_ttl_seconds` + 60) and expired console sessions. |
 | `distribution.install_page.title`, `logo_url` | Name and optional logo shown on install pages. The title also names the UDID lookup profile. The default title is `App Distribution`. |
 | `distribution.webhook.allow_private` | Whether project webhooks may be sent to loopback, private, and link-local addresses. The default is `false`; set it to `true` when the receiver is on your internal network. Upgrading from a version that allowed these addresses needs this if you use such a webhook. |
@@ -197,6 +198,18 @@ The backup directory holds `apds.db`, `uploads/` and `apds-backup.json`. It is p
 - Run it again into the same directory to refresh that backup. Packages never change once stored, so only new ones are copied. Packages of builds you have deleted since stay in the directory; use a new directory when you want a clean copy.
 - The new snapshot replaces the directory's `apds.db` only after every package it needs has been copied, and `apds-backup.json` is then marked `"complete": true`. A refresh that fails or is interrupted leaves the earlier backup as it was.
 - Choose a directory outside `storage.root_dir`. `server backup` refuses a non-empty directory that is not an earlier backup.
+
+### Scheduled backups
+
+Set `distribution.backup.dir` and the server takes the same backup on its own, by default once a day, keeping the newest 7:
+
+```json
+{ "distribution": { "backup": { "dir": "/backups/apds", "interval_hours": 24, "keep": 7 } } }
+```
+
+Each run writes a new directory, `apds-<UTC time>` (for example `apds-20260131T030000Z`), that you restore exactly like one written by `server backup`. A package already in the previous backup is hard-linked rather than copied, so a week of daily backups takes little more space than one; on a file system without hard links it is copied. Once a run completes, backups beyond `keep` and failed runs before it are deleted, and only directories named `apds-<time>` are ever touched. The first run comes a minute after start when the newest backup is older than the interval, and each result is logged.
+
+Put `dir` on another disk (in Docker, mount a second volume), or sync it elsewhere with a tool such as `rsync` or `restic`; a backup on the data disk does not survive the disk. It may not contain, or lie inside, `storage.root_dir` or the database.
 
 ### Restore
 

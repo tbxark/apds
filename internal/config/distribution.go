@@ -38,7 +38,20 @@ type Distribution struct {
 	InstallPage      InstallPageConfig `json:"install_page" yaml:"install_page"`
 	Sweep            SweepConfig       `json:"sweep" yaml:"sweep"`
 	Webhook          WebhookConfig     `json:"webhook" yaml:"webhook"`
+	Backup           BackupConfig      `json:"backup" yaml:"backup"`
 }
+
+// BackupConfig schedules backups from the running server. It is off while Dir
+// is empty.
+type BackupConfig struct {
+	// Dir holds one subdirectory per backup. Put it on another disk, or copy
+	// it off the host: a backup on the data disk does not survive the disk.
+	Dir           string `json:"dir" yaml:"dir"`
+	IntervalHours int    `json:"interval_hours" yaml:"interval_hours"`
+	Keep          int    `json:"keep" yaml:"keep"`
+}
+
+func (b BackupConfig) Enabled() bool { return b.Dir != "" }
 
 // WebhookConfig controls where project webhooks may be sent.
 type WebhookConfig struct {
@@ -226,7 +239,42 @@ func defaultDistribution() Distribution {
 			IntervalSeconds:   3600,
 			PendingTTLSeconds: 86400,
 		},
+		Backup: BackupConfig{IntervalHours: 24, Keep: 7},
 	}
+}
+
+func (d *Distribution) validateBackup() error {
+	if !d.Backup.Enabled() {
+		return nil
+	}
+	if h := d.Backup.IntervalHours; h < 1 || h > 24*30 {
+		return fmt.Errorf("interval_hours: %d is outside 1..720", h)
+	}
+	if k := d.Backup.Keep; k < 1 || k > 1000 {
+		return fmt.Errorf("keep: %d is outside 1..1000", k)
+	}
+	dir, err := filepath.Abs(d.Backup.Dir)
+	if err != nil {
+		return fmt.Errorf("dir: %w", err)
+	}
+	root, err := filepath.Abs(d.Storage.RootDir)
+	if err != nil {
+		return fmt.Errorf("storage.root_dir: %w", err)
+	}
+	db, err := filepath.Abs(d.Database.Path)
+	if err != nil {
+		return fmt.Errorf("database.path: %w", err)
+	}
+	if pathWithin(root, dir) || pathWithin(dir, root) || pathWithin(dir, db) {
+		return fmt.Errorf("dir: %s must not contain, or lie inside, storage.root_dir or the database", dir)
+	}
+	return nil
+}
+
+// pathWithin reports whether path is dir or lies below it.
+func pathWithin(dir, path string) bool {
+	rel, err := filepath.Rel(dir, path)
+	return err == nil && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator))
 }
 
 func (d *Distribution) validate(http httpsrv.Options) error {
@@ -288,6 +336,9 @@ func (d *Distribution) validate(http httpsrv.Options) error {
 	}
 	if err := d.Admin.validate(); err != nil {
 		return fmt.Errorf("admin: %w", err)
+	}
+	if err := d.validateBackup(); err != nil {
+		return fmt.Errorf("backup: %w", err)
 	}
 	d.InstallPage.Title = strings.TrimSpace(d.InstallPage.Title)
 	if n := utf8.RuneCountInString(d.InstallPage.Title); n < 1 || n > 200 {
