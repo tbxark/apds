@@ -72,6 +72,7 @@ export default function SystemSettings({ client }: { client: Api<never> }) {
       {loadError ? <ErrorAlert message={loadError} retry={refresh} /> : null}
       {busy && !settings && !overview ? <Card><LoadingState label={t('settings.loading')} /></Card> : null}
 
+      {overview?.disk_low ? <ErrorAlert message={t('disk.low', { free: fileSize(overview.disk_free_bytes ?? 0) })} /> : null}
       {overview ? (
         <Metrics
           label={t('settings.metrics')}
@@ -79,7 +80,12 @@ export default function SystemSettings({ client }: { client: Api<never> }) {
             { icon: Layers, label: t('metric.projects'), value: overview.project_count ?? 0 },
             { icon: Boxes, label: t('metric.builds'), value: `${overview.ready_build_count ?? 0} / ${overview.pending_build_count ?? 0}` },
             { icon: Download, label: t('metric.downloads'), value: overview.total_downloads ?? 0 },
-            { icon: HardDrive, label: t('metric.storage'), value: fileSize(overview.total_file_size ?? 0) },
+            {
+              icon: HardDrive, label: t('metric.storage'), value: fileSize(overview.total_file_size ?? 0),
+              hint: overview.disk_total_bytes
+                ? t('disk.free', { free: fileSize(overview.disk_free_bytes ?? 0), total: fileSize(overview.disk_total_bytes) })
+                : undefined,
+            },
           ]}
         />
       ) : null}

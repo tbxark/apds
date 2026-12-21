@@ -217,6 +217,8 @@ Sessions, upload tokens and project passwords come back with the database. Downl
 
 ### Storage health
 
+The overview and **Settings** show how much space the packages take and how much is free on the disk that holds `distribution.storage.root_dir`. When free space drops under 5% of the disk or under two maximum-size uploads, the console shows a warning and each periodic sweep logs one. Delete old builds or lower retention limits before the disk fills: the database usually shares the disk and cannot save changes on a full one.
+
 Open **Settings → Storage health** and press **Check storage** to compare the files on disk with the database. The check changes nothing. It reports:
 
 - **Orphan files**: files under `builds/<id>/` that no build or pending upload uses and that are more than an hour old, typically left by a crash or a failed delete. **Remove orphan files** deletes them after a confirmation. This is the only way they are deleted; the periodic sweep just writes a warning to the log.

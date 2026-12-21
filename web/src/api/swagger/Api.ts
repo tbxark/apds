@@ -164,6 +164,14 @@ export interface Distributionv1GetStorageAuditResponse {
 
 export interface Distributionv1GetSystemOverviewResponse {
   build_count?: number;
+  /**
+   * Free and total bytes of the disk that holds the storage directory; both
+   * are 0 when the server cannot tell.
+   */
+  disk_free_bytes?: number;
+  /** True when free space is under 5% of the disk or under two maximum-size uploads. */
+  disk_low?: boolean;
+  disk_total_bytes?: number;
   pending_build_count?: number;
   project_count?: number;
   ready_build_count?: number;

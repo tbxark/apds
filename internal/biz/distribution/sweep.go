@@ -18,6 +18,7 @@ type SweepResult struct {
 
 // Sweep removes pending builds older than the configured TTL and expired admin sessions.
 func (u *Usecase) Sweep(ctx context.Context) SweepResult {
+	u.warnIfDiskLow()
 	var result SweepResult
 	cutoff := time.Now().Add(-time.Duration(u.conf.Sweep.PendingTTLSeconds) * time.Second).Unix()
 	var lastID int64

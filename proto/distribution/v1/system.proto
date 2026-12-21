@@ -60,6 +60,12 @@ message GetSystemOverviewResponse {
   int64 total_file_size = 5;
   int64 total_downloads = 6;
   repeated RecentBuild recent_builds = 7;
+  // Free and total bytes of the disk that holds the storage directory; both
+  // are 0 when the server cannot tell.
+  int64 disk_free_bytes = 8;
+  int64 disk_total_bytes = 9;
+  // True when free space is under 5% of the disk or under two maximum-size uploads.
+  bool disk_low = 10;
 }
 
 message TriggerSystemSweepRequest {}

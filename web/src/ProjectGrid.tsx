@@ -172,6 +172,7 @@ export default function ProjectGrid({
       {missing ? <ErrorAlert message={t('grid.notFound')} /> : null}
 
       {overviewError ? <ErrorAlert message={overviewError} retry={onRefresh} /> : null}
+      {overview?.disk_low ? <ErrorAlert message={t('disk.low', { free: fileSize(overview.disk_free_bytes ?? 0) })} /> : null}
       {projects.length > 0 ? (
         <Metrics
           label={t('grid.overview')}
@@ -186,7 +187,9 @@ export default function ProjectGrid({
               hint: overview && (overview.pending_build_count ? t('grid.stat.pending', { count: overview.pending_build_count }) : t('grid.stat.healthy')),
             },
             { icon: Download, label: t('metric.downloads'), value: overview ? overview.total_downloads ?? 0 : '—', hint: t('grid.stat.downloadsHint') },
-            { icon: HardDrive, label: t('grid.stat.storage'), value: overview ? fileSize(overview.total_file_size ?? 0) : '—', hint: t('grid.stat.storageHint') },
+            { icon: HardDrive, label: t('grid.stat.storage'), value: overview ? fileSize(overview.total_file_size ?? 0) : '—', hint: overview?.disk_total_bytes
+              ? t('disk.free', { free: fileSize(overview.disk_free_bytes ?? 0), total: fileSize(overview.disk_total_bytes) })
+              : t('grid.stat.storageHint') },
           ]}
         />
       ) : null}

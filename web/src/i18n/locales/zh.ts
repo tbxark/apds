@@ -16,6 +16,10 @@ const zh = {
     requestFailedStatus: '请求失败（{{status}}）。',
     requestFailed: '请求失败。',
   },
+  disk: {
+    free: '磁盘剩余 {{free}}，共 {{total}}',
+    low: '存储磁盘空间即将用尽（剩余 {{free}}）。请删除旧构建或调低保留数量，以免上传失败。',
+  },
   apiError: {
     withDetail: '{{text}}：{{detail}}',
     c1001: '提交的内容有误，请检查后重试。',

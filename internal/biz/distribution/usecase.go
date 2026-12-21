@@ -100,6 +100,9 @@ type SystemOverview struct {
 	TotalFileSize     int64
 	TotalDownloads    int64
 	RecentBuilds      []RecentBuildItem
+	// Disk is the storage disk's space; HasDisk is false when it is unknown.
+	Disk    DiskSpace
+	HasDisk bool
 }
 
 func (u *Usecase) CreateUpload(ctx context.Context, projectID int64, fileName string) (UploadGrant, error) {
@@ -580,6 +583,7 @@ func (u *Usecase) GetOverview(ctx context.Context) (SystemOverview, error) {
 		return out, err
 	}
 	out.ProjectCount = int64(projectCount)
+	out.Disk, out.HasDisk = u.StorageDisk()
 
 	var byStatus []struct {
 		Status    build.Status `json:"status"`

@@ -44,6 +44,9 @@ func (s *Service) GetSystemOverview(ctx context.Context, _ *distributionv1.GetSy
 		TotalFileSize:     overview.TotalFileSize,
 		TotalDownloads:    overview.TotalDownloads,
 		RecentBuilds:      recent,
+		DiskFreeBytes:     overview.Disk.FreeBytes,
+		DiskTotalBytes:    overview.Disk.TotalBytes,
+		DiskLow:           overview.Disk.Low,
 	}, nil
 }
 

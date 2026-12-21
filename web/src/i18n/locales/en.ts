@@ -19,6 +19,10 @@ const en = {
     requestFailedStatus: 'Request failed ({{status}}).',
     requestFailed: 'Request failed.',
   },
+  disk: {
+    free: '{{free}} free of {{total}} on disk',
+    low: 'The storage disk is almost full ({{free}} free). Delete old builds or lower retention limits before uploads fail.',
+  },
   apiError: {
     withDetail: '{{text}}: {{detail}}',
     c1001: 'Some of the submitted values are invalid.',
