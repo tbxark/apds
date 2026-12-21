@@ -31,6 +31,9 @@ services:
       timeout: 10s
       retries: 3
       start_period: 20s
+    # The server lets in-flight requests finish for 30 seconds on shutdown;
+    # give it a little longer before Docker kills it.
+    stop_grace_period: 40s
     restart: unless-stopped
     logging:
       driver: json-file

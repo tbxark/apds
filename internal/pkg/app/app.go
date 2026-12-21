@@ -20,7 +20,9 @@ func Execute(app func(*config.Config) (*boot.Application, error)) {
 	err := boot.Run(conf, app,
 		boot.WithLoggerBackend(backend),
 		boot.AddAfterStop(func(context.Context) error { return backend.Close() }),
-		boot.WithShutdownTimeout(5*time.Second),
+		// In-flight uploads, downloads and finalize steps get this long to
+		// finish on a restart. Container stop timeouts must exceed it.
+		boot.WithShutdownTimeout(30*time.Second),
 	)
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "Boot error: %v\n", err)
