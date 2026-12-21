@@ -43,15 +43,21 @@ The server reads a JSON config file. [`config.example.json`](config.example.json
 | `distribution.public_base_url` | HTTPS origin that users open in a browser. Installing devices download packages from `<public_base_url>/files`, and the console and the CLI upload to `<public_base_url>/uploads`. |
 | `distribution.download_base_urls` | Optional extra origins for the install pages (`/get`, `/p`), package downloads, icons and `/updates`. A request whose `Host` matches one of them, or `public_base_url`, gets links on that origin; any other `Host` falls back to `public_base_url`. Use it when the same server is reached under two domains, for example an internal one as `public_base_url` and a public one behind a reverse proxy. The console, uploads, GitHub sign-in and webhooks always use `public_base_url`. The proxy must pass the public `Host` through (`proxy_set_header Host $host;` in nginx); `X-Forwarded-Host` is not read. |
 | `distribution.database.path`, `distribution.storage.root_dir` | SQLite database and package storage. They default to `./var/apds.db` and `./var/uploads`. |
+| `distribution.database.auto_migrate` | Update the database schema on start; the default is `true`. See [Upgrade](#upgrade). |
 | `distribution.upload.max_bytes` | Upload size limit. The default is 512 MiB. |
 | `distribution.upload.max_pending_per_token`, `max_pending_total` | How many uploads may wait to be finalized, for one upload token and for the server overall (defaults 16 and 64). Each can hold up to `max_bytes` on disk until the hourly sweep removes it after `sweep.pending_ttl_seconds`, so these cap the space a leaked token can fill. Further requests get HTTP 429. |
+| `distribution.upload.grant_ttl_seconds` | How long an upload URL stays valid after the console or the CLI asks for one. The default is 300. Configs from earlier versions may set it as `fileserver.key_ttl_seconds`, which is still read; set only one of the two. |
+| `distribution.sweep.enabled`, `interval_seconds`, `pending_ttl_seconds` | The periodic sweep, on by default and run every 3600 seconds, removes uploads that were never finalized once they are `pending_ttl_seconds` old (default 86400, at least `grant_ttl_seconds` + 60) and expired console sessions. |
+| `distribution.install_page.title`, `logo_url` | Name and optional logo shown on install pages. The title also names the UDID lookup profile. The default title is `App Distribution`. |
 | `distribution.webhook.allow_private` | Whether project webhooks may be sent to loopback, private, and link-local addresses. The default is `false`; set it to `true` when the receiver is on your internal network. Upgrading from a version that allowed these addresses needs this if you use such a webhook. |
 | `api.http.read_timeout_seconds` | Read timeout for ordinary requests; 0 uses 30 seconds. Uploads are not bound by it and only fail after 60 seconds without receiving data. |
 | `api.http.trusted_proxies` | IPs or CIDRs of the reverse proxies whose `X-Forwarded-For` APDS trusts. Set it when running behind a proxy; otherwise every client shares the proxy's address and its login rate limit. |
+| `api.http.address` | Listen address. The default is `0.0.0.0:8899`; `config.example.json` uses `127.0.0.1:8899` for a server behind a local reverse proxy. |
+| `log.level`, `log.file`, `log.console` | Log level (default `info`), the log file with its rotation (`file_name`, `max_size` in MB, `max_backups`, `max_age` in days), and console output (`console.disable`). |
 
 Unknown keys in `config.json` are rejected at startup.
 
-Administrator sessions and the signing key are stored in SQLite, so they survive restarts. To override the signing secret, set `distribution.signing_secret` or `APDS_SIGNING_SECRET`.
+Administrator sessions and the signing key are stored in SQLite, so they survive restarts. To override the signing secret, set `distribution.signing_secret` or `APDS_SIGNING_SECRET` to at least 32 random characters, for example the output of `openssl rand -hex 32`; a shorter value is rejected at startup.
 
 ### Admin password
 
@@ -62,6 +68,8 @@ apds hash-password              # prompts for a password twice, prints the hash
 apds hash-password --generate   # makes a random password, prints it to stderr and the hash to stdout
 echo -n 'secret-pass' | apds hash-password
 ```
+
+Without a local Go toolchain, run the CLI from the image: `docker run --rm -it --entrypoint /apds ghcr.io/tbxark/apds:latest hash-password`.
 
 Copy the printed `$2a$12$...` value into `distribution.admin.password_hash`. A password is 8 to 72 bytes. Changing the hash signs out every password session. Hashes from other bcrypt tools, such as `htpasswd -nbBC 12 "" 'password'` (drop the leading `:`), also work. Leave `password_hash` empty to turn password sign-in off.
 
@@ -92,8 +100,10 @@ You can sign in to the console with GitHub, with the administrator password, or 
 
 Prebuilt images are published to GitHub Container Registry for `linux/amd64` and `linux/arm64` as `ghcr.io/tbxark/apds`:
 
-- `ghcr.io/tbxark/apds:latest` — the newest image built from `master`
+- `ghcr.io/tbxark/apds:latest` — the newest release (built when a `v*` tag is pushed, or by a manual run of the workflow), not every commit on `master`
 - `ghcr.io/tbxark/apds:<version>` — a release tag, e.g. `v1.0.0`
+
+Until the first release tag is published, build the image yourself (see [Build the image locally](#build-the-image-locally)).
 
 #### Run with Docker Compose
 
@@ -116,13 +126,14 @@ Set `api.http.address` to `0.0.0.0:8899` in the `config.json` you mount: the `12
 mkdir -p var && sudo chown 65532:65532 var
 docker run -d --name apds \
   --restart unless-stopped \
+  --stop-timeout 40 \
   -p 127.0.0.1:8899:8899 \
   -v "$PWD/config.json:/config/config.json:ro" \
   -v "$PWD/var:/app/var" \
   ghcr.io/tbxark/apds:latest
 ```
 
-The image's default command reads `/config/config.json`, its data directory is `/app/var` (relative paths in the config resolve against `/app`), and it exposes port 8899. The same config requirements as above apply (`api.http.address`, `trusted_proxies`, and ownership of `var`). Check the server with `docker exec apds /apds health --server http://127.0.0.1:8899`.
+The image's default command reads `/config/config.json`, its data directory is `/app/var` (relative paths in the config resolve against `/app`), and it exposes port 8899. On shutdown the server gives in-flight uploads and downloads 30 seconds to finish, so `--stop-timeout 40` (and `stop_grace_period` in the compose file) keeps Docker from killing it first. The same config requirements as above apply (`api.http.address`, `trusted_proxies`, and ownership of `var`). Check the server with `docker exec apds /apds health --server http://127.0.0.1:8899`.
 
 #### Build the image locally
 
@@ -182,11 +193,12 @@ The backup directory holds `apds.db`, `uploads/` and `apds-backup.json`. It is p
 
 - The snapshot is taken first and the packages are copied after it, then every file that a published build needs is checked. If one is missing (for example a build was deleted while the copy ran) the command exits with status 1 and names it: run it again.
 - Run it again into the same directory to refresh that backup. Packages never change once stored, so only new ones are copied. Packages of builds you have deleted since stay in the directory; use a new directory when you want a clean copy.
+- The new snapshot replaces the directory's `apds.db` only after every package it needs has been copied, and `apds-backup.json` is then marked `"complete": true`. A refresh that fails or is interrupted leaves the earlier backup as it was.
 - Choose a directory outside `storage.root_dir`. `server backup` refuses a non-empty directory that is not an earlier backup.
 
 ### Restore
 
-1. Stop the server.
+1. Stop the server, and check that the backup's `apds-backup.json` says `"complete": true`.
 2. Move the current `apds.db`, `apds.db-wal` and `apds.db-shm` (if present) and the `uploads` directory aside. A stale `-wal` file next to a restored database corrupts it, so none of them may remain at the old path.
 3. Copy `apds.db` from the backup to `distribution.database.path` and `uploads/` to `distribution.storage.root_dir`. In Docker these are under `./var`, owned by user 65532.
 4. Start the server and open an install link to check it.
@@ -199,7 +211,7 @@ Sessions, upload tokens and project passwords come back with the database. Downl
 2. Deploy the new version: `docker compose pull && docker compose up -d` (or `docker compose up --build -d` when building locally), `make deploy`, or replace the binaries.
 3. On start the server updates the database schema in place when `distribution.database.auto_migrate` is on (the default). It adds tables, columns and indexes and does not drop anything.
 
-`make deploy` rolls the binaries and `config.json` back when the health check fails, but not the database. To go back to an older version after a new one has started, restore the backup from step 1 together with the older binaries. Do not point an older server at a database a newer one has migrated.
+`make deploy` rolls the binaries and `config.json` back when the health check fails, but not the database. To go back to an older version after a new one has started, restore the backup from step 1 together with the older binaries. The database records the schema version of the newest server that migrated it, and an older server refuses to start on it (`database schema version N is newer than this server's M`) rather than run against a layout it does not know.
 
 ### Storage health
 
@@ -222,13 +234,39 @@ From the project page, administrators can:
 
 A project's publish webhook is sent by the server, and the "test" button shows the start of the response. By default it may not reach loopback, private, link-local, or carrier-grade NAT addresses, checked at connection time so a host name cannot be redirected to one; set `distribution.webhook.allow_private` to `true` to deliver to an internal service. A delivery that gets no answer, or an HTTP 408, 429, or 5xx, is retried twice (after 1 and 5 seconds); other responses are final. Failures are written to the log.
 
+Each delivery is a `POST` with a JSON body and these headers:
+
+- `X-APDS-Event`: `build.published` when a build becomes ready, or `webhook.test` from the test button (which has no `build` field);
+- `X-APDS-Signature`: present when the project has a signing secret; `sha256=` followed by the hex HMAC-SHA256 of the raw request body, keyed with the secret. Compute it over the bytes you received, before parsing, and compare in constant time.
+
+```json
+{
+  "event": "build.published",
+  "timestamp": "2026-01-02T03:04:05Z",
+  "project": { "id": "1", "name": "Demo", "slug": "demo", "platform": "ios", "bundle_id": "com.example.demo", "project_url": "https://apps.example.com/p/demo" },
+  "build": {
+    "upload_id": "…", "app_title": "Demo", "bundle_id": "com.example.demo", "bundle_version": "1.2.0", "build_number": "42",
+    "release_notes": "…", "file_size": 12345678, "install_url": "https://apps.example.com/get/…", "icon_url": "https://apps.example.com/icons/…",
+    "upload_source": "github-actions", "created_at": "2026-01-02T03:03:50Z", "ready_at": "2026-01-02T03:04:05Z"
+  }
+}
+```
+
+`upload_source` is `admin` for console uploads, otherwise the upload token's name. `build_number`, `release_notes` and `icon_url` are left out when empty.
+
 Deleting a project removes its pending uploads and upload tokens. It is refused while the project has published builds, unless you force it, which deletes those builds too. Deleting also revokes the project's upload tokens first, so a CI job cannot add a new upload midway.
 
 Every version has its own installation link (`/get/<upload_id>`). Each project also has a stable latest-version link (`/p/<slug>`) with a collapsible version history. Extracted app icons are served at `/icons/<upload_id>` under the same access rules.
 
-Installed apps can check for updates with `GET /updates?platform=ios|android&bundle_id=<id>&bundle_version=<version>&build_number=<number>` (optional `upload_id`). The server resolves the project by platform and identifier and returns `update_available` plus the newest installable build (`upload_id`, `bundle_version`, `build_number`, `release_notes`, `file_size`, `install_url`, `icon_url`, `ready_at`). Lookup is by project, so a client whose build was cleaned up still receives the latest build; unknown projects and projects without a ready build return `update_available: false` with `latest: null`. Password-protected projects are not exposed by this endpoint and return the same empty response.
+Installed apps can check for updates with `GET /updates?platform=ios|android&bundle_id=<id>&bundle_version=<version>&build_number=<number>`. Send the app's own version: `CFBundleShortVersionString` and `CFBundleVersion` on iOS, `versionName` and `versionCode` on Android. At least one of the two is required. The server resolves the project by platform and identifier and returns `latest`, the most recently published ready build (`upload_id`, `bundle_version`, `build_number`, `release_notes`, `file_size`, `install_url`, `icon_url`, `ready_at`), and `update_available`, which is true only when `latest` is newer than the client:
 
-Every link follows the project's current download policy. A correct password unlocks that project in the browser for 30 minutes. Changing the password, or switching between public and password-protected downloads, invalidates existing unlocks and temporary download links. The server also checks authorization on the iOS manifest, icon, and package file routes.
+- iOS compares `bundle_version` first, then `build_number`; Android compares `build_number` (the version code) first, then `bundle_version`.
+- Values compare as dotted numbers (`1.10` is newer than `1.9`). A value that is missing or not dotted numeric, such as `1.2.0-beta`, is skipped; when nothing decides, `update_available` is false.
+- Because `latest` is the most recently published build, deleting a bad release makes the previous one `latest`, and clients that already installed the deleted build are not told to go back.
+
+Lookup is by project, so a client whose build was cleaned up still receives the latest build; unknown projects and projects without a ready build return `update_available: false` with `latest: null`. Password-protected projects are not exposed by this endpoint and return the same empty response.
+
+Every link follows the project's current download policy. A correct password unlocks that project in the browser for 30 minutes, and the download links on a page opened while unlocked work for an hour, so a slow download can finish or resume. Changing the password, or switching between public and password-protected downloads, invalidates existing unlocks and temporary download links. The server also checks authorization on the iOS manifest, icon, and package file routes.
 
 ## CLI
 
@@ -276,6 +314,32 @@ apds --json upload --notes-file CHANGELOG.txt path/to/App.apk
 The connection flags `--server`, `--token-file`, `--config`, and `--json` can go before or after the command. Use the token that belongs to the package's project. APDS checks the platform and the identifier parsed from the package before it publishes the build. Once the upload is confirmed, the CLI prints the installation link. With `--json` it prints the build as JSON, and on failure it exits with a non-zero status.
 
 Ready-to-copy Android and iOS build-and-upload scripts live in [`examples/build-upload`](examples/build-upload/).
+
+### Errors
+
+A failed API request, including an upload or `/updates`, returns its HTTP status with `{"success": false, "code": <code>, "message": "..."}`. Each code means one thing across the API, so scripts can branch on it:
+
+| Code | Status | Meaning |
+| --- | --- | --- |
+| 1001 | 400 | Invalid parameter |
+| 1002 | 401 | Missing or invalid credentials |
+| 1003 | 403 | The credentials may not do this, for example a token used for another project |
+| 1004 | 500 | Storage operation failed |
+| 2001 | 404 | Build not found |
+| 2002 | 400 | The file is not an `.ipa` or `.apk` |
+| 2003 | 400 | The file is not a valid app package |
+| 2004 | 409 | The package has not been uploaded yet |
+| 2005 | 410 | The upload URL expired; start the upload again |
+| 2006 | 413 | The package exceeds `upload.max_bytes` |
+| 2007 | 400 | The file type does not match the project's platform |
+| 2008 | 422 | The package's app identifier does not match the project |
+| 2009 | 429 | Too many uploads are waiting to be finalized |
+| 3001 | 404 | Project not found |
+| 3002 | 409 | A project already uses this platform and app identifier |
+| 3003 | 409 | The project still has builds |
+| 3004 | 409 | A project already uses this short link |
+| 3005 | 502 | Webhook delivery failed |
+| 4001 | 404 | Upload token not found |
 
 ## Find an iPhone UDID
 
