@@ -41,9 +41,33 @@ export function formatVersion(version?: string, buildNumber?: string) {
   return buildNumber ? `v${version} (${buildNumber})` : `v${version}`
 }
 
+// Codes whose server message carries the specific cause after a fixed English
+// prefix, such as the receiver's reply to a webhook test; the console shows its
+// own words followed by the cause.
+const detailedErrorCodes = new Map([[3005, /^webhook delivery failed:?\s*/i]])
+
+// serverErrorMessage words an API error in the console's language when its code
+// is known, and otherwise shows the server's message.
+const apiErrorKeys = {
+  1001: 'apiError.c1001', 1002: 'apiError.c1002', 1003: 'apiError.c1003', 1004: 'apiError.c1004',
+  2001: 'apiError.c2001', 2002: 'apiError.c2002', 2003: 'apiError.c2003', 2004: 'apiError.c2004', 2005: 'apiError.c2005',
+  2006: 'apiError.c2006', 2007: 'apiError.c2007', 2008: 'apiError.c2008', 2009: 'apiError.c2009',
+  3001: 'apiError.c3001', 3002: 'apiError.c3002', 3003: 'apiError.c3003', 3004: 'apiError.c3004', 3005: 'apiError.c3005',
+  4001: 'apiError.c4001',
+} as const
+
+export function serverErrorMessage(body: Pick<HttpzErrorResponse, 'code' | 'message'> | null | undefined): string {
+  const key = body?.code ? apiErrorKeys[body.code as keyof typeof apiErrorKeys] : undefined
+  if (!body || !key) return body?.message || ''
+  const text = t(key)
+  const prefix = detailedErrorCodes.get(body.code ?? 0)
+  const detail = prefix && body.message?.replace(prefix, '')
+  return detail ? t('apiError.withDetail', { text, detail }) : text
+}
+
 export function errorMessage(error: unknown) {
   if (error instanceof Response) {
-    return (error as Response & { error?: HttpzErrorResponse }).error?.message || t('error.requestFailedStatus', { status: error.status })
+    return serverErrorMessage((error as Response & { error?: HttpzErrorResponse }).error) || t('error.requestFailedStatus', { status: error.status })
   }
   return error instanceof Error ? error.message : t('error.requestFailed')
 }
@@ -115,7 +139,7 @@ export function uploadFileWithProgress(
       signal?.removeEventListener('abort', handleAbort)
       let parsed: { success?: boolean; data?: FileserverUploadResult; message?: string } | null = null
       try {
-        parsed = JSON.parse(xhr.responseText) as { success?: boolean; data?: FileserverUploadResult; message?: string }
+        parsed = JSON.parse(xhr.responseText) as { success?: boolean; data?: FileserverUploadResult; code?: number; message?: string }
       } catch {
         parsed = null
       }
@@ -124,7 +148,7 @@ export function uploadFileWithProgress(
         resolve(parsed.data)
         return
       }
-      reject(new Error(parsed?.message || t('upload.failedHttp', { status: xhr.status })))
+      reject(new Error(serverErrorMessage(parsed) || t('upload.failedHttp', { status: xhr.status })))
     }
 
     xhr.onerror = () => {

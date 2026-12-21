@@ -1,6 +1,7 @@
+import i18n from 'i18next'
 import { beforeAll, describe, expect, it } from 'vitest'
 import {
-  errorMessage, formatVersion, platformName, platforms, uploadTarget, validatePackageFile,
+  errorMessage, formatVersion, platformName, platforms, serverErrorMessage, uploadTarget, validatePackageFile,
 } from './console'
 
 beforeAll(() => {
@@ -56,6 +57,22 @@ describe('errorMessage', () => {
   it('prefers the server message of a failed response', () => {
     const response = Object.assign(new Response(null, { status: 429 }), { error: { message: 'Too many uploads' } })
     expect(errorMessage(response)).toBe('Too many uploads')
+  })
+  it('words a known error code in the console language', async () => {
+    const response = Object.assign(new Response(null, { status: 429 }), { error: { code: 2009, message: 'Too many uploads are waiting to be finalized' } })
+    expect(errorMessage(response)).toBe('Too many uploads are waiting to be finalized. Try again later.')
+    await i18n.changeLanguage('zh')
+    try {
+      expect(errorMessage(response)).toBe('等待确认的上传过多，请稍后再试。')
+    } finally {
+      await i18n.changeLanguage('en')
+    }
+  })
+  it('keeps the server detail for codes that carry one, and the message for unknown codes', () => {
+    expect(serverErrorMessage({ code: 3005, message: 'webhook delivery failed: receiver returned HTTP 500' })).toBe('Webhook delivery failed: receiver returned HTTP 500')
+    expect(serverErrorMessage({ code: 3005, message: 'webhook delivery failed' })).toBe('Webhook delivery failed')
+    expect(serverErrorMessage({ code: 9999, message: 'something new' })).toBe('something new')
+    expect(serverErrorMessage({ code: 0, message: 'name: value length must be at most 100 characters' })).toBe('name: value length must be at most 100 characters')
   })
   it('falls back to the status when the server sent no message', () => {
     expect(errorMessage(new Response(null, { status: 502 }))).toContain('502')
