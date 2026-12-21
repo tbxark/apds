@@ -29,7 +29,7 @@ func fakeGitHub(t *testing.T, g *githubAuth) {
 	})
 	mux.HandleFunc("GET /user", func(w http.ResponseWriter, r *http.Request) {
 		login, _ := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer tok-")
-		_ = json.NewEncoder(w).Encode(map[string]string{"login": login})
+		_ = json.NewEncoder(w).Encode(map[string]any{"login": login, "id": len(login)})
 	})
 	server := httptest.NewServer(mux)
 	t.Cleanup(server.Close)
@@ -39,8 +39,8 @@ func fakeGitHub(t *testing.T, g *githubAuth) {
 func TestGitHubLoginReturnsUserName(t *testing.T) {
 	g := newGitHubAuth(testGitHub, "https://app.test/")
 	fakeGitHub(t, g)
-	if login, err := g.login(t.Context(), "octo"); err != nil || login != "octo" {
-		t.Fatalf("login = %q, %v; want octo", login, err)
+	if user, err := g.login(t.Context(), "octo"); err != nil || user.Login != "octo" || user.ID != 4 {
+		t.Fatalf("login = %+v, %v; want octo with ID 4", user, err)
 	}
 	if _, err := g.login(t.Context(), "bad"); err == nil {
 		t.Fatal("a rejected code must fail")
@@ -62,7 +62,7 @@ func TestGitHubRetriesStalledRequests(t *testing.T) {
 		_ = json.NewEncoder(w).Encode(map[string]string{"access_token": "tok-octo"})
 	})
 	mux.HandleFunc("GET /user", func(w http.ResponseWriter, r *http.Request) {
-		_ = json.NewEncoder(w).Encode(map[string]string{"login": "octo"})
+		_ = json.NewEncoder(w).Encode(map[string]any{"login": "octo", "id": 1})
 	})
 	server := httptest.NewServer(mux)
 	defer server.Close()
@@ -71,8 +71,8 @@ func TestGitHubRetriesStalledRequests(t *testing.T) {
 	g := newGitHubAuth(testGitHub, "https://app.test")
 	g.tokenURL, g.userURL = server.URL+"/token", server.URL+"/user"
 	g.timeout = 100 * time.Millisecond
-	if login, err := g.login(t.Context(), "code"); err != nil || login != "octo" || calls.Load() != 2 {
-		t.Fatalf("login = %q, %v after %d token requests; want octo after 2", login, err, calls.Load())
+	if user, err := g.login(t.Context(), "code"); err != nil || user.Login != "octo" || calls.Load() != 2 {
+		t.Fatalf("login = %+v, %v after %d token requests; want octo after 2", user, err, calls.Load())
 	}
 }
 

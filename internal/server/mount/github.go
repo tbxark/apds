@@ -17,6 +17,7 @@ import (
 
 	"github.com/go-sphere/httpx"
 	"github.com/go-sphere/sphere/log"
+	biz "github.com/tbxark/apds/internal/biz/distribution"
 	"github.com/tbxark/apds/internal/config"
 )
 
@@ -31,7 +32,7 @@ const (
 )
 
 // githubAuth signs in GitHub users through the OAuth web flow. Only the login
-// name is read; the access token is discarded as soon as it has been used.
+// name and account ID are read; the access token is discarded as soon as it has been used.
 type githubAuth struct {
 	clientID     string
 	clientSecret string
@@ -85,8 +86,14 @@ func (g *githubAuth) authorizeLocation(state string) string {
 	}.Encode()
 }
 
-// login exchanges an authorization code for the GitHub user's login name.
-func (g *githubAuth) login(ctx context.Context, code string) (string, error) {
+// githubUser is the part of a GitHub profile APDS reads.
+type githubUser struct {
+	Login string `json:"login"`
+	ID    int64  `json:"id"`
+}
+
+// login exchanges an authorization code for the GitHub user's profile.
+func (g *githubAuth) login(ctx context.Context, code string) (githubUser, error) {
 	var token struct {
 		AccessToken string `json:"access_token"`
 		Error       string `json:"error"`
@@ -106,14 +113,12 @@ func (g *githubAuth) login(ctx context.Context, code string) (string, error) {
 		return req, nil
 	}
 	if err := g.do(ctx, exchange, &token); err != nil {
-		return "", fmt.Errorf("exchange code: %w", err)
+		return githubUser{}, fmt.Errorf("exchange code: %w", err)
 	}
 	if token.AccessToken == "" {
-		return "", fmt.Errorf("exchange code: rejected (%s)", token.Error)
+		return githubUser{}, fmt.Errorf("exchange code: rejected (%s)", token.Error)
 	}
-	var user struct {
-		Login string `json:"login"`
-	}
+	var user githubUser
 	profile := func(ctx context.Context) (*http.Request, error) {
 		req, err := http.NewRequestWithContext(ctx, http.MethodGet, g.userURL, nil)
 		if err != nil {
@@ -123,12 +128,12 @@ func (g *githubAuth) login(ctx context.Context, code string) (string, error) {
 		return req, nil
 	}
 	if err := g.do(ctx, profile, &user); err != nil {
-		return "", fmt.Errorf("read user: %w", err)
+		return githubUser{}, fmt.Errorf("read user: %w", err)
 	}
-	if user.Login == "" {
-		return "", errors.New("read user: empty login")
+	if user.Login == "" || user.ID <= 0 {
+		return githubUser{}, errors.New("read user: empty login or account ID")
 	}
-	return user.Login, nil
+	return user, nil
 }
 
 // do sends the request newReq builds. The route to GitHub can stall, so a
@@ -189,15 +194,22 @@ func (a *App) githubCallback(ctx httpx.Context) error {
 	if expected == "" || subtle.ConstantTimeCompare([]byte(expected), []byte(state)) != 1 || code == "" {
 		return loginFailed(ctx, "github_failed")
 	}
-	login, err := a.admin.github.login(ctx.Context(), code)
+	user, err := a.admin.github.login(ctx.Context(), code)
 	if err != nil {
 		log.Warn("github sign-in failed: " + err.Error())
 		return loginFailed(ctx, "github_failed")
 	}
-	identity := githubIdentity(login)
+	identity := githubIdentity(user.Login)
 	if !a.admin.github.accepts(identity) {
 		log.Warn("github sign-in rejected: user is not in distribution.admin.github.allowed_users")
 		return loginFailed(ctx, "github_forbidden")
+	}
+	if err := a.uc.PinGitHubAccount(ctx.Context(), user.Login, user.ID); errors.Is(err, biz.ErrForbidden) {
+		log.Warn("github sign-in rejected: the login now belongs to a different GitHub account than the one that first signed in",
+			log.String("login", user.Login))
+		return loginFailed(ctx, "github_forbidden")
+	} else if err != nil {
+		return err
 	}
 	if err := a.startAdminSession(ctx, identity); err != nil {
 		return err

@@ -96,6 +96,8 @@ You can sign in to the console with GitHub, with the administrator password, or 
 
 `allowed_users` is required; without it every GitHub account would be an administrator. Removing a user from the list ends that user's sessions at the next request. Leave `admin.password_hash` empty to turn password sign-in off.
 
+The first sign-in under each username records that GitHub account's numeric ID, and later sign-ins under the name must come from the same account. GitHub releases a username when its owner renames, so this keeps whoever registers the old name from taking over the console. If you move to a new GitHub account under the same name, remove the record with `sqlite3 var/apds.db "DELETE FROM system_kvs WHERE key = 'github_account:<name in lower case>'"` while the server is stopped.
+
 ### Docker
 
 Prebuilt images are published to GitHub Container Registry for `linux/amd64` and `linux/arm64` as `ghcr.io/tbxark/apds`:
