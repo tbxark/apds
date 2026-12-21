@@ -73,6 +73,10 @@ func (e *MissingError) Error() string {
 // one. A build deleted during the run can still leave a gap; Run checks for
 // that last and returns *MissingError. Packages never change once stored, so
 // running again into the same Dest copies only what is new.
+//
+// The new snapshot replaces Dest's database only after every file it needs is
+// in place. A run that fails into an earlier backup therefore leaves that
+// backup's database, and the files it needs, as they were.
 func Run(ctx context.Context, opts Options) (Result, error) {
 	var result Result
 	dbPath, root, dest, err := resolve(opts)
@@ -82,15 +86,20 @@ func Run(ctx context.Context, opts Options) (Result, error) {
 	if err := prepare(dest); err != nil {
 		return result, err
 	}
-	if err := writeManifest(dest, Manifest{CreatedAt: time.Now().UTC().Format(time.RFC3339), Version: opts.Version}); err != nil {
-		return result, err
+	// A new directory gets an incomplete manifest at once, so a rerun after a
+	// failure recognizes it. An earlier backup keeps its manifest until this
+	// run has replaced its database.
+	if _, err := os.Stat(filepath.Join(dest, ManifestFile)); errors.Is(err, fs.ErrNotExist) {
+		if err := writeManifest(dest, Manifest{CreatedAt: time.Now().UTC().Format(time.RFC3339), Version: opts.Version}); err != nil {
+			return result, err
+		}
 	}
 
 	snapshot := filepath.Join(dest, DatabaseFile)
 	staging := snapshot + ".partial"
 	_ = os.Remove(staging)
+	defer func() { _ = os.Remove(staging) }() // a no-op once renamed
 	if err := database.Snapshot(ctx, dbPath, staging); err != nil {
-		_ = os.Remove(staging)
 		return result, err
 	}
 	// VACUUM INTO creates the file with the default mode; the database holds
@@ -98,10 +107,7 @@ func Run(ctx context.Context, opts Options) (Result, error) {
 	if err := os.Chmod(staging, 0o600); err != nil {
 		return result, err
 	}
-	if err := os.Rename(staging, snapshot); err != nil {
-		return result, err
-	}
-	if info, err := os.Stat(snapshot); err == nil {
+	if info, err := os.Stat(staging); err == nil {
 		result.DatabaseBytes = info.Size()
 	}
 
@@ -109,7 +115,7 @@ func Run(ctx context.Context, opts Options) (Result, error) {
 		return result, err
 	}
 
-	keys, err := database.StoredKeys(ctx, snapshot)
+	keys, err := database.StoredKeys(ctx, staging)
 	if err != nil {
 		return result, err
 	}
@@ -122,6 +128,9 @@ func Run(ctx context.Context, opts Options) (Result, error) {
 	}
 	if len(missing) > 0 {
 		return result, &MissingError{Keys: missing}
+	}
+	if err := os.Rename(staging, snapshot); err != nil {
+		return result, err
 	}
 	return result, writeManifest(dest, Manifest{CreatedAt: time.Now().UTC().Format(time.RFC3339), Version: opts.Version, Complete: true})
 }
@@ -252,6 +261,9 @@ func copyFile(from, to string) (int64, error) {
 		return 0, err
 	}
 	n, err := io.Copy(out, in)
+	if err == nil {
+		err = out.Sync()
+	}
 	if closeErr := out.Close(); err == nil {
 		err = closeErr
 	}

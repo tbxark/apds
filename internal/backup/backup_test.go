@@ -5,6 +5,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/tbxark/apds/internal/backup"
@@ -180,5 +181,51 @@ func TestBackupNeedsAnExistingDatabase(t *testing.T) {
 	}
 	if _, err := os.Stat(opts.Dest); err == nil {
 		t.Fatal("created the destination before checking the source")
+	}
+}
+
+// A refresh that fails partway must leave the earlier backup restorable: its
+// database must not be replaced by a snapshot whose files were not copied.
+func TestBackupFailedRefreshKeepsTheEarlierBackup(t *testing.T) {
+	if os.Geteuid() == 0 {
+		t.Skip("root reads unreadable files")
+	}
+	s := newSite(t)
+	p := s.project(t)
+	s.build(t, p, "11111111-1111-4111-8111-111111111111", "")
+	if _, err := backup.Run(context.Background(), s.opts); err != nil {
+		t.Fatal(err)
+	}
+	dbPath := filepath.Join(s.opts.Dest, backup.DatabaseFile)
+	before, err := os.ReadFile(dbPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// A new build whose package cannot be read makes the copy fail.
+	const id = "22222222-2222-4222-8222-222222222222"
+	s.build(t, p, id, "")
+	unreadable := filepath.Join(s.conf.Storage.RootDir, "builds", id, "app.ipa")
+	if err := os.Chmod(unreadable, 0); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Chmod(unreadable, 0o640) })
+	if _, err := backup.Run(context.Background(), s.opts); err == nil {
+		t.Fatal("Run succeeded with an unreadable package")
+	}
+
+	after, err := os.ReadFile(dbPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(after) != string(before) {
+		t.Fatal("a failed refresh replaced the earlier backup's database")
+	}
+	if _, err := os.Stat(dbPath + ".partial"); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("staged snapshot left behind: %v", err)
+	}
+	raw, err := os.ReadFile(filepath.Join(s.opts.Dest, backup.ManifestFile))
+	if err != nil || !strings.Contains(string(raw), `"complete": true`) {
+		t.Fatalf("manifest after a failed refresh = %s, %v; want the earlier complete one", raw, err)
 	}
 }
