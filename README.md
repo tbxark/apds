@@ -295,6 +295,8 @@ Installed apps can check for updates with `GET /updates?platform=ios|android&bun
 - Values compare as dotted numbers (`1.10` is newer than `1.9`). A value that is missing or not dotted numeric, such as `1.2.0-beta`, is skipped; when nothing decides, `update_available` is false.
 - Because `latest` is the most recently published build, deleting a bad release makes the previous one `latest`, and clients that already installed the deleted build are not told to go back.
 
+Copy-ready Swift and Kotlin clients are in [`examples/update-check`](examples/update-check/).
+
 Lookup is by project, so a client whose build was cleaned up still receives the latest build; unknown projects and projects without a ready build return `update_available: false` with `latest: null`. Password-protected projects are not exposed by this endpoint and return the same empty response.
 
 Every link follows the project's current download policy. A correct password unlocks that project in the browser for 30 minutes, and the download links on a page opened while unlocked work for an hour, so a slow download can finish or resume. Changing the password, or switching between public and password-protected downloads, invalidates existing unlocks and temporary download links. The server also checks authorization on the iOS manifest, icon, and package file routes.
