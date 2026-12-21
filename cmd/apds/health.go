@@ -12,7 +12,8 @@ import (
 	"github.com/spf13/cobra"
 )
 
-const healthLong = `Check that an APDS server answers on /healthz. It needs no token or config
+const healthLong = `Check that an APDS server answers on /healthz, which succeeds only when the
+server can read its database and storage directory. It needs no token or config
 file, so it also works as a container health check:
 
   apds health --server http://127.0.0.1:8899

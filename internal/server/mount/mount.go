@@ -97,9 +97,7 @@ func (a *App) start(engine httpx.Engine) {
 	a.mountDownloads(engine, root)
 	a.mountUpdates(root)
 	a.mountUDID(root)
-	root.GET("/healthz", func(ctx httpx.Context) error {
-		return ctx.Text(http.StatusOK, "OK")
-	})
+	root.GET("/healthz", a.healthz)
 	if a.conf.Sweep.Enabled {
 		ctx, cancel := context.WithCancel(context.Background())
 		done := make(chan struct{})
@@ -178,4 +176,15 @@ func (a *App) warnDeployment() {
 	if len(a.proxies) == 0 {
 		log.Warn("api.http.trusted_proxies is empty; client IPs collapse to the proxy when one is used")
 	}
+}
+
+// healthz answers 200 when the server can read its database and storage, and
+// 503 otherwise. The cause goes to the log, not to the unauthenticated caller.
+func (a *App) healthz(ctx httpx.Context) error {
+	noStore(ctx)
+	if err := a.uc.CheckHealth(ctx.Context()); err != nil {
+		log.Warn("health check failed", log.Err(err))
+		return ctx.Text(http.StatusServiceUnavailable, "unavailable")
+	}
+	return ctx.Text(http.StatusOK, "OK")
 }
