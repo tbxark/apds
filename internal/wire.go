@@ -1,10 +1,10 @@
 package internal
 
 import (
-	"github.com/google/wire"
 	"github.com/tbxark/apds/internal/config"
 	"github.com/tbxark/apds/internal/server"
 	"github.com/tbxark/apds/internal/service"
+	wire "github.com/wireinject/silk"
 )
 
 var ProviderSet = wire.NewSet(

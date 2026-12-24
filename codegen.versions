@@ -19,7 +19,7 @@ PROTOC_GEN_GO_VERSION=v1.36.12
 
 # Other generators (swagger/**, cmd/server/wire_gen.go)
 SWAG_VERSION=v1.16.6
-WIRE_VERSION=v0.7.1
+SILK_VERSION=v0.1.0
 
 # Linter and formatter run by `make fmt` (part of `make gen/all`) and `make lint`
 GOLANGCI_LINT_VERSION=v2.14.0

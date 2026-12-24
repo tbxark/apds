@@ -1,11 +1,11 @@
 package service
 
 import (
-	"github.com/google/wire"
 	"github.com/tbxark/apds/internal/biz/distribution"
 	"github.com/tbxark/apds/internal/pkg/database"
 	"github.com/tbxark/apds/internal/pkg/installpage"
 	distsvc "github.com/tbxark/apds/internal/service/distribution"
+	wire "github.com/wireinject/silk"
 )
 
 var ProviderSet = wire.NewSet(

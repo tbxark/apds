@@ -12,10 +12,10 @@ require (
 	github.com/go-sphere/httpx/stdx v0.0.7
 	github.com/go-sphere/sphere v0.0.8
 	github.com/google/uuid v1.6.0
-	github.com/google/wire v0.7.0
 	github.com/shogo82148/androidbinary v1.0.5
 	github.com/smallstep/pkcs7 v0.3.0
 	github.com/spf13/cobra v1.10.2
+	github.com/wireinject/silk v0.1.0
 	golang.org/x/crypto v0.59.0
 	golang.org/x/term v0.48.0
 	golang.org/x/time v0.16.0

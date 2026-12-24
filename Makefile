@@ -38,7 +38,7 @@ include codegen.versions
 # ---------- Go Tools ----------
 BUF_CLI         ?= buf
 SWAG_CLI        ?= swag
-WIRE_CLI        ?= wire
+SILK_CLI        ?= silk
 GOLANGCI_LINT   ?= golangci-lint
 
 .PHONY: \
@@ -81,7 +81,7 @@ clean: ## Clean gen code and build files
 	rm -rf ./build/*
 
 gen/wire: ## Generate wire code
-	cd cmd/server/ && $(WIRE_CLI) gen
+	cd cmd/server/ && $(SILK_CLI) gen
 
 gen/conf: ## Create config.json from config.example.json if missing
 	@if [ ! -f config.json ]; then umask 077; cp config.example.json config.json; chmod 600 config.json; fi
@@ -188,7 +188,7 @@ install: install/codegen ## Install pinned development tools (versions in codege
 	$(GO_INSTALL) github.com/golangci/golangci-lint/v2/cmd/golangci-lint@$(GOLANGCI_LINT_VERSION)
 
 install/codegen: ## Install the tools required to generate server code
-	$(GO_INSTALL) github.com/wireinject/wire/cmd/wire@$(WIRE_VERSION)
+	$(GO_INSTALL) github.com/wireinject/silk/cmd/silk@$(SILK_VERSION)
 	$(GO_INSTALL) github.com/bufbuild/buf/cmd/buf@$(BUF_VERSION)
 	$(GO_INSTALL) google.golang.org/protobuf/cmd/protoc-gen-go@$(PROTOC_GEN_GO_VERSION)
 	$(GO_INSTALL) github.com/go-sphere/protoc-gen-sphere@$(PROTOC_GEN_SPHERE_VERSION)

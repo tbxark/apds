@@ -1,6 +1,6 @@
 package config
 
-import "github.com/google/wire"
+import wire "github.com/wireinject/silk"
 
 var ProviderSet = wire.NewSet(
 	wire.FieldsOf(new(*Config), "Log", "API", "Distribution"),
