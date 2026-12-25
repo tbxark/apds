@@ -6,11 +6,11 @@ require (
 	buf.build/gen/go/bufbuild/protovalidate/protocolbuffers/go v1.36.12-20260825204119-511051f7f437.2
 	buf.build/go/protovalidate v1.4.0
 	entgo.io/ent v0.14.6
-	github.com/go-sphere/binding v0.0.5
-	github.com/go-sphere/errors v0.0.3
-	github.com/go-sphere/httpx v0.0.7
-	github.com/go-sphere/httpx/stdx v0.0.7
-	github.com/go-sphere/sphere v0.0.8
+	github.com/go-sphere/binding v0.1.0-rc.1
+	github.com/go-sphere/errors v0.1.0-rc.1
+	github.com/go-sphere/httpx v0.1.0-rc.1
+	github.com/go-sphere/httpx/stdx v0.1.0-rc.1
+	github.com/go-sphere/sphere v0.1.0-rc.1
 	github.com/google/uuid v1.6.0
 	github.com/shogo82148/androidbinary v1.0.5
 	github.com/smallstep/pkcs7 v0.3.0
@@ -42,7 +42,7 @@ require (
 	github.com/fatih/color v1.18.0 // indirect
 	github.com/go-openapi/inflect v0.19.0 // indirect
 	github.com/go-playground/form/v4 v4.5.1 // indirect
-	github.com/go-sphere/confstore v0.0.6 // indirect
+	github.com/go-sphere/confstore v0.1.0-rc.1 // indirect
 	github.com/google/go-cmp v0.7.0 // indirect
 	github.com/hashicorp/hcl/v2 v2.18.1 // indirect
 	github.com/inconshreveable/mousetrap v1.1.0 // indirect
@@ -64,7 +64,6 @@ require (
 	github.com/zclconf/go-cty-yaml v1.1.0 // indirect
 	go.uber.org/multierr v1.11.0 // indirect
 	go.uber.org/zap v1.28.0 // indirect
-	go.uber.org/zap/exp v0.3.0 // indirect
 	go.yaml.in/yaml/v3 v3.0.6 // indirect
 	golang.org/x/exp v0.0.0-20260908205506-85c1c2202aba // indirect
 	golang.org/x/mod v0.43.0 // indirect

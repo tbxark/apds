@@ -9,9 +9,9 @@
 # together with a refreshed baseline (`make codegen-baseline`).
 
 # go-sphere protoc plugins (api/**)
-PROTOC_GEN_SPHERE_VERSION=v0.0.7
-PROTOC_GEN_SPHERE_BINDING_VERSION=v0.0.7
-PROTOC_GEN_SPHERE_ERRORS_VERSION=v0.0.5
+PROTOC_GEN_SPHERE_VERSION=v0.1.0-rc.1
+PROTOC_GEN_SPHERE_BINDING_VERSION=v0.1.0-rc.1
+PROTOC_GEN_SPHERE_ERRORS_VERSION=v0.1.0-rc.1
 
 # Protobuf toolchain (api/**)
 BUF_VERSION=v1.73.0
