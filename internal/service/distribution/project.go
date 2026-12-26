@@ -6,22 +6,21 @@ import (
 	"errors"
 	"strconv"
 
+	databasev1 "github.com/tbxark/apds/api/database/v1"
 	distributionv1 "github.com/tbxark/apds/api/distribution/v1"
 	"github.com/tbxark/apds/internal/biz/distribution"
-	"github.com/tbxark/apds/internal/pkg/database/ent"
-	"github.com/tbxark/apds/internal/pkg/database/ent/build"
-	"github.com/tbxark/apds/internal/pkg/database/ent/project"
+	"github.com/tbxark/apds/internal/pkg/database/db/enums"
 )
 
 var _ distributionv1.ProjectServiceHTTPServer = (*Service)(nil)
 
 func (s *Service) CreateProject(ctx context.Context, req *distributionv1.CreateProjectRequest) (*distributionv1.CreateProjectResponse, error) {
-	var platform project.Platform
+	var platform databasev1.Platform
 	switch req.GetPlatform() {
 	case distributionv1.Platform_PLATFORM_IOS:
-		platform = project.PlatformIos
+		platform = databasev1.Platform_PLATFORM_IOS
 	case distributionv1.Platform_PLATFORM_ANDROID:
-		platform = project.PlatformAndroid
+		platform = databasev1.Platform_PLATFORM_ANDROID
 	default:
 		return nil, distributionv1.CommonError_COMMON_ERROR_INVALID_PARAMETER
 	}
@@ -49,16 +48,16 @@ func (s *Service) ListProjects(ctx context.Context, _ *distributionv1.ListProjec
 	if err != nil {
 		return nil, mapProject(err)
 	}
-	latestBuilds := make([]*ent.Build, 0, len(rows))
+	latestBuilds := make([]*databasev1.Build, 0, len(rows))
 	for _, row := range rows {
-		if b := summaries[row.ID].LatestBuild; b != nil {
+		if b := summaries[row.Id].LatestBuild; b != nil {
 			latestBuilds = append(latestBuilds, b)
 		}
 	}
 	tokenNames := s.tokenNamesForBuilds(ctx, latestBuilds...)
 	projects := make([]*distributionv1.Project, 0, len(rows))
 	for _, row := range rows {
-		projects = append(projects, s.toProject(row, summaries[row.ID], tokenNames))
+		projects = append(projects, s.toProject(row, summaries[row.Id], tokenNames))
 	}
 	return &distributionv1.ListProjectsResponse{Projects: projects}, nil
 }
@@ -168,12 +167,12 @@ func (s *Service) CleanupProjectBuilds(ctx context.Context, req *distributionv1.
 	return &distributionv1.CleanupProjectBuildsResponse{RemovedCount: removed}, nil
 }
 
-func (s *Service) projectWithSummary(ctx context.Context, row *ent.Project) *distributionv1.Project {
-	summaries, err := s.uc.ProjectSummaries(ctx, []*ent.Project{row})
+func (s *Service) projectWithSummary(ctx context.Context, row *databasev1.Project) *distributionv1.Project {
+	summaries, err := s.uc.ProjectSummaries(ctx, []*databasev1.Project{row})
 	if err != nil {
 		return s.toProject(row, distribution.ProjectSummary{}, nil)
 	}
-	summary := summaries[row.ID]
+	summary := summaries[row.Id]
 	var tokenNames map[int64]string
 	if summary.LatestBuild != nil {
 		tokenNames = s.tokenNamesForBuilds(ctx, summary.LatestBuild)
@@ -189,21 +188,21 @@ func projectID(value string) (int64, error) {
 	return id, nil
 }
 
-func (s *Service) toProject(row *ent.Project, summary distribution.ProjectSummary, tokenNames map[int64]string) *distributionv1.Project {
+func (s *Service) toProject(row *databasev1.Project, summary distribution.ProjectSummary, tokenNames map[int64]string) *distributionv1.Project {
 	slug := row.Slug
 	latestView, latestURL := s.toBuild(summary.LatestBuild, tokenNames)
 	return &distributionv1.Project{
-		Id:                      strconv.FormatInt(row.ID, 10),
+		Id:                      strconv.FormatInt(row.Id, 10),
 		Name:                    row.Name,
 		Description:             row.Description,
 		Slug:                    slug,
-		Platform:                platformOf(build.Platform(row.Platform)),
-		BundleId:                row.BundleID,
+		Platform:                platformOf(row.Platform),
+		BundleId:                row.BundleId,
 		PasswordProtected:       row.PasswordHash != "",
 		MaxBuilds:               int32(row.MaxBuilds),
-		WebhookUrl:              row.WebhookURL,
+		WebhookUrl:              row.WebhookUrl,
 		WebhookSecretConfigured: row.WebhookSecret != "",
-		WebhookFormat:           string(row.WebhookFormat),
+		WebhookFormat:           enums.WebhookFormat.String(row.WebhookFormat),
 		ProjectUrl:              s.uc.ProjectURL(slug),
 		BuildCount:              summary.BuildCount,
 		TotalFileSize:           summary.TotalFileSize,

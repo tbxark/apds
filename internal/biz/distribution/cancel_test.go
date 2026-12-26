@@ -8,16 +8,15 @@ import (
 	"testing"
 	"time"
 
+	databasev1 "github.com/tbxark/apds/api/database/v1"
 	"github.com/tbxark/apds/internal/pkg/database"
-	"github.com/tbxark/apds/internal/pkg/database/ent"
-	"github.com/tbxark/apds/internal/pkg/database/ent/build"
-	"github.com/tbxark/apds/internal/pkg/database/ent/token"
+	"github.com/tbxark/apds/internal/pkg/database/db/token"
 )
 
-func (s *auditSite) tokenBuild(t *testing.T, p *ent.Project, tokenID int64, id, status string) {
+func (s *auditSite) tokenBuild(t *testing.T, p *databasev1.Project, tokenID int64, id string, status databasev1.BuildStatus) {
 	t.Helper()
-	if _, err := s.uc.db.Build.Create().SetUploadID(id).SetProjectID(p.ID).SetUploadTokenID(tokenID).SetPlatform("ios").
-		SetStatus(build.Status(status)).SetStorageKey(key(id, "app.ipa")).Save(s.ctx); err != nil {
+	if _, err := s.uc.db.Build.Create().SetUploadId(id).SetProjectId(p.Id).SetUploadTokenId(tokenID).SetPlatform(databasev1.Platform_PLATFORM_IOS).
+		SetStatus(status).SetStorageKey(key(id, "app.ipa")).Save(s.ctx); err != nil {
 		t.Fatal(err)
 	}
 	s.put(t, key(id, "app.ipa"), time.Hour)
@@ -25,18 +24,18 @@ func (s *auditSite) tokenBuild(t *testing.T, p *ent.Project, tokenID int64, id, 
 
 func TestUploadTokenCancelsOnlyItsOwnPendingUploads(t *testing.T) {
 	s, p := newDeleteSite(t)
-	mine, _, err := database.IssueToken(s.ctx, s.uc.db.Token, p.ID, "mine")
+	mine, _, err := database.IssueToken(s.ctx, s.uc.db.Token, p.Id, "mine")
 	if err != nil {
 		t.Fatal(err)
 	}
-	other, _, err := database.IssueToken(s.ctx, s.uc.db.Token, p.ID, "other")
+	other, _, err := database.IssueToken(s.ctx, s.uc.db.Token, p.Id, "other")
 	if err != nil {
 		t.Fatal(err)
 	}
-	s.tokenBuild(t, p, mine.ID, idKept, "pending")
-	s.tokenBuild(t, p, other.ID, idStray, "pending")
-	s.tokenBuild(t, p, mine.ID, idFresh, "ready")
-	asMine := WithUploadActor(context.Background(), UploadActor{TokenID: mine.ID, ProjectID: p.ID})
+	s.tokenBuild(t, p, mine.Id, idKept, databasev1.BuildStatus_BUILD_STATUS_PENDING)
+	s.tokenBuild(t, p, other.Id, idStray, databasev1.BuildStatus_BUILD_STATUS_PENDING)
+	s.tokenBuild(t, p, mine.Id, idFresh, databasev1.BuildStatus_BUILD_STATUS_READY)
+	asMine := WithUploadActor(context.Background(), UploadActor{TokenID: mine.Id, ProjectID: p.Id})
 
 	if err := s.uc.CancelUpload(asMine, idKept); err != nil || s.exists(key(idKept, "app.ipa")) {
 		t.Fatalf("cancel own pending upload = %v, file kept = %v", err, s.exists(key(idKept, "app.ipa")))
@@ -58,24 +57,24 @@ func TestFailedProjectDeleteRestoresItsTokens(t *testing.T) {
 		t.Skip("root ignores directory permissions")
 	}
 	s, p := newDeleteSite(t)
-	row, _, err := database.IssueToken(s.ctx, s.uc.db.Token, p.ID, "ci")
+	row, _, err := database.IssueToken(s.ctx, s.uc.db.Token, p.Id, "ci")
 	if err != nil {
 		t.Fatal(err)
 	}
-	s.addBuild(t, p, idKept, "ready")
+	s.addBuild(t, p, idKept, databasev1.BuildStatus_BUILD_STATUS_READY)
 	dir := filepath.Join(s.root, "builds", idKept)
 	if err := os.Chmod(dir, 0o500); err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = os.Chmod(dir, 0o750) })
 
-	if err := s.uc.DeleteProject(s.ctx, p.ID, true); err == nil {
+	if err := s.uc.DeleteProject(s.ctx, p.Id, true); err == nil {
 		t.Fatal("DeleteProject succeeded although a package could not be removed")
 	}
 	if n, _ := s.uc.db.Project.Query().Count(s.ctx); n != 1 {
 		t.Fatalf("projects left = %d, want 1", n)
 	}
-	active, err := s.uc.db.Token.Query().Where(token.IDEQ(row.ID), token.RevokedAtEQ(0)).Exist(s.ctx)
+	active, err := s.uc.db.Token.Query().Where(token.IdEQ(row.Id), token.RevokedAtEQ(0)).Exist(s.ctx)
 	if err != nil || !active {
 		t.Fatalf("token active after a failed delete = %v, %v; want it restored", active, err)
 	}

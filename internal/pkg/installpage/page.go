@@ -12,9 +12,8 @@ import (
 
 	"rsc.io/qr"
 
+	databasev1 "github.com/tbxark/apds/api/database/v1"
 	"github.com/tbxark/apds/internal/config"
-	"github.com/tbxark/apds/internal/pkg/database/ent"
-	"github.com/tbxark/apds/internal/pkg/database/ent/build"
 )
 
 // Renderer builds the public install pages, password gate, and iOS manifest.
@@ -54,7 +53,7 @@ type RenderOptions struct {
 	// UDIDURL is the UDID tool's URL on the origin serving the page; empty
 	// hides the link.
 	UDIDURL     string
-	Row         *ent.Build
+	Row         *databasev1.Build
 	ProjectName string
 	ShareURL    string
 	ManifestURL string
@@ -187,7 +186,7 @@ type pageData struct {
 
 // PublishedAt is when the build became installable. A build that predates
 // ready_at falls back to the time its upload was authorized.
-func PublishedAt(row *ent.Build) time.Time {
+func PublishedAt(row *databasev1.Build) time.Time {
 	if row.ReadyAt != 0 {
 		return time.Unix(row.ReadyAt, 0).UTC()
 	}
@@ -196,7 +195,7 @@ func PublishedAt(row *ent.Build) time.Time {
 
 func (r *Renderer) Render(opts RenderOptions) ([]byte, error) {
 	row := opts.Row
-	isIOS := row.Platform == build.PlatformIos
+	isIOS := row.Platform == databasev1.Platform_PLATFORM_IOS
 	platform := "Android"
 	target := opts.PackageURL
 	if isIOS {
@@ -213,7 +212,7 @@ func (r *Renderer) Render(opts RenderOptions) ([]byte, error) {
 		Footer:       footerData{Brand: r.title, LogoURL: r.logoURL, ProjectURL: opts.ProjectURL, ShowRepository: true},
 		AppTitle:     row.AppTitle,
 		ProjectName:  opts.ProjectName,
-		BundleID:     row.BundleID,
+		BundleID:     row.BundleId,
 		Platform:     platform,
 		IsIOS:        isIOS,
 		UDIDURL:      opts.UDIDURL,
@@ -272,12 +271,12 @@ func (r *Renderer) Password(name, platform string, failed bool, lang string) ([]
 	return buf.Bytes(), err
 }
 
-func (r *Renderer) Plist(row *ent.Build, ipaURL string) ([]byte, error) {
+func (r *Renderer) Plist(row *databasev1.Build, ipaURL string) ([]byte, error) {
 	var buf bytes.Buffer
 	err := r.plist.Execute(&buf, map[string]string{
 		"URL":     xmlEscape(ipaURL),
 		"Title":   xmlEscape(row.AppTitle),
-		"Bundle":  xmlEscape(row.BundleID),
+		"Bundle":  xmlEscape(row.BundleId),
 		"Version": xmlEscape(row.BundleVersion),
 	})
 	return buf.Bytes(), err

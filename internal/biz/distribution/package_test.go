@@ -7,7 +7,7 @@ import (
 	"testing"
 	"testing/synctest"
 
-	"github.com/tbxark/apds/internal/pkg/database/ent/build"
+	databasev1 "github.com/tbxark/apds/api/database/v1"
 )
 
 type packageReaderFunc func([]byte, int64) (int, error)
@@ -32,7 +32,7 @@ func TestPackageParsingLimitsConcurrencyAndAllowsCancellation(t *testing.T) {
 		})
 
 		for range maxPackageParsers {
-			go func() { _, _ = uc.parsePackage(t.Context(), reader, 64, build.PlatformIos) }()
+			go func() { _, _ = uc.parsePackage(t.Context(), reader, 64, databasev1.Platform_PLATFORM_IOS) }()
 		}
 		synctest.Wait()
 		if got := len(entered); got != maxPackageParsers {
@@ -43,7 +43,7 @@ func TestPackageParsingLimitsConcurrencyAndAllowsCancellation(t *testing.T) {
 		defer cancel()
 		waiting := make(chan error, 1)
 		go func() {
-			_, err := uc.parsePackage(ctx, reader, 64, build.PlatformIos)
+			_, err := uc.parsePackage(ctx, reader, 64, databasev1.Platform_PLATFORM_IOS)
 			waiting <- err
 		}()
 		synctest.Wait()

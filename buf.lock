@@ -10,6 +10,9 @@ deps:
   - name: buf.build/go-sphere/errors
     commit: e6ffd66b6b854dfc8731024a69d7aae8
     digest: b5:1918263efcacd7e18c2d0d7cd0f98641e1f61db88bb4cb8b8527c5bc46fde20dd7ff4477340f5fdd6a5bbbf5b69a70407cb453141e08baf89f397aafdc1a2081
+  - name: buf.build/go-sphere/protent
+    commit: 51055003c61c47c0971b97e21f454ab1
+    digest: b5:c0e3ee562e2f17e0e4523c99f1c3657f8576a37f10458d38b3db361b05e1359b54150f52a2d839c00e8360f0ac1f66f100383c1e7e62b60477a97709d3edfe8c
   - name: buf.build/googleapis/googleapis
     commit: c17df5b2beca46928cc87d5656bd5343
     digest: b5:648a01e0170d4512dea7d564016165decd1ed6e34bef79fe54753e51ad7e27545709ad9157d7551270147d551155c595a2fb0bf5bb33b1c83040ddbce915c604

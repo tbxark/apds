@@ -31,11 +31,11 @@ var deviceID = regexp.MustCompile(`^[0-9A-Za-z-]{8,64}$`)
 // Provision is the signing information read from an ipa's embedded.mobileprovision.
 // The zero value means the package carries no readable profile.
 type Provision struct {
-	Name      string   `json:"name,omitempty"`
-	Type      string   `json:"type,omitempty"`
-	TeamName  string   `json:"team_name,omitempty"`
-	ExpiresAt int64    `json:"expires_at,omitempty"`
-	Devices   []string `json:"devices,omitempty"`
+	Name      string
+	Type      string
+	TeamName  string
+	ExpiresAt int64
+	Devices   []string
 }
 
 // Present reports whether a profile was read.

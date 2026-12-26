@@ -258,5 +258,5 @@ func (a *App) apiActor(ctx httpx.Context) (biz.UploadActor, error) {
 	if ctx.Method() != http.MethodPost || (route != "/v1/builds/uploads" && route != "/v1/builds/uploads/:upload_id/finalize" && route != "/v1/builds/uploads/:upload_id/cancel") {
 		return biz.UploadActor{}, distributionv1.CommonError_COMMON_ERROR_FORBIDDEN
 	}
-	return biz.UploadActor{TokenID: row.ID, ProjectID: row.ProjectID}, nil
+	return biz.UploadActor{TokenID: row.Id, ProjectID: row.ProjectId}, nil
 }

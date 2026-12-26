@@ -9,13 +9,13 @@ import (
 	"testing"
 
 	"github.com/tbxark/apds/internal/config"
-	"github.com/tbxark/apds/internal/pkg/database/ent/migrate"
-	"github.com/tbxark/apds/internal/pkg/database/ent/systemkv"
+	"github.com/tbxark/apds/internal/pkg/database/db/migrate"
+	"github.com/tbxark/apds/internal/pkg/database/db/systemkv"
 )
 
-// schemaDigest fingerprints the ent schema at SchemaVersion. When the schema
+// schemaDigest fingerprints the tables at SchemaVersion. When the schema
 // changes, raise SchemaVersion and replace this with the digest the test prints.
-const schemaDigest = "01f8e227393147ca318c32a8b03531ff28740723f1f50d145830f1144d55ca5e"
+const schemaDigest = "3ac7170fb7c88c2d922c691b7b6b45371e9adc8c6969e715f8900b828366294d"
 
 func TestSchemaVersionMatchesSchema(t *testing.T) {
 	var b strings.Builder
@@ -63,13 +63,15 @@ func TestOpenRecordsSchemaVersionAndRefusesNewerDatabases(t *testing.T) {
 	if handle, err = Open(conf); err != nil {
 		t.Fatalf("reopen: %v", err)
 	}
-	if n := handle.Client.SystemKV.Query().Where(systemkv.KeyEQ(schemaVersionKey)).CountX(t.Context()); n != 1 {
-		t.Fatalf("schema version records = %d, want 1", n)
+	if n, err := handle.Client.SystemKV.Query().Where(systemkv.KeyEQ(schemaVersionKey)).Count(t.Context()); err != nil || n != 1 {
+		t.Fatalf("schema version records = %d, %v; want 1", n, err)
 	}
 
 	// A newer server migrated this database: refuse it, with or without
 	// auto-migration.
-	handle.Client.SystemKV.Update().Where(systemkv.KeyEQ(schemaVersionKey)).SetValue(fmt.Sprint(SchemaVersion + 1)).ExecX(t.Context())
+	if _, err := handle.Client.SystemKV.Update().Where(systemkv.KeyEQ(schemaVersionKey)).SetValue(fmt.Sprint(SchemaVersion + 1)).Save(t.Context()); err != nil {
+		t.Fatal(err)
+	}
 	if err := handle.Close(); err != nil {
 		t.Fatal(err)
 	}

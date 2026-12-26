@@ -10,8 +10,9 @@ import (
 	"time"
 
 	"github.com/go-sphere/sphere/log"
-	"github.com/tbxark/apds/internal/pkg/database/ent/build"
-	"github.com/tbxark/apds/internal/pkg/database/ent/stagedupload"
+	databasev1 "github.com/tbxark/apds/api/database/v1"
+	"github.com/tbxark/apds/internal/pkg/database/db/build"
+	"github.com/tbxark/apds/internal/pkg/database/db/stagedupload"
 )
 
 const (
@@ -158,8 +159,8 @@ func (u *Usecase) auditStorage(ctx context.Context) (StorageAudit, error) {
 		return audit, err
 	}
 
-	ready, err := u.db.Build.Query().Where(build.StatusEQ(build.StatusReady)).
-		Select(build.FieldUploadID, build.FieldStorageKey).All(ctx)
+	ready, err := u.db.Build.Query().Where(build.StatusEQ(databasev1.BuildStatus_BUILD_STATUS_READY)).
+		Select(build.FieldUploadId, build.FieldStorageKey).All(ctx)
 	if err != nil {
 		return audit, err
 	}
@@ -169,7 +170,7 @@ func (u *Usecase) auditStorage(ctx context.Context) (StorageAudit, error) {
 		}
 		audit.MissingTotal++
 		if len(audit.Missing) < maxReportedMissing {
-			audit.Missing = append(audit.Missing, row.UploadID)
+			audit.Missing = append(audit.Missing, row.UploadId)
 		}
 	}
 	return audit, nil

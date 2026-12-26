@@ -10,10 +10,10 @@ import (
 	"testing"
 	"time"
 
+	databasev1 "github.com/tbxark/apds/api/database/v1"
 	biz "github.com/tbxark/apds/internal/biz/distribution"
 	"github.com/tbxark/apds/internal/config"
 	"github.com/tbxark/apds/internal/pkg/database"
-	"github.com/tbxark/apds/internal/pkg/database/ent/build"
 	"github.com/tbxark/apds/internal/pkg/httpsrv"
 	"github.com/tbxark/apds/internal/pkg/installpage"
 )
@@ -48,7 +48,7 @@ func newUpdateTestEnv(t *testing.T) *updateTestEnv {
 		t.Fatal(err)
 	}
 	p, err := db.Client.Project.Create().
-		SetName("Demo").SetSlug("demo").SetPlatform("ios").SetBundleID("com.example.demo").Save(t.Context())
+		SetName("Demo").SetSlug("demo").SetPlatform(databasev1.Platform_PLATFORM_IOS).SetBundleId("com.example.demo").Save(t.Context())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -63,14 +63,14 @@ func newUpdateTestEnv(t *testing.T) *updateTestEnv {
 	app.mountUpdates(root)
 	app.mountUDID(root)
 	app.mountDownloads(engine, root)
-	return &updateTestEnv{handler: engine.(http.Handler), db: db, root: conf.Storage.RootDir, projectID: p.ID}
+	return &updateTestEnv{handler: engine.(http.Handler), db: db, root: conf.Storage.RootDir, projectID: p.Id}
 }
 
-func (e *updateTestEnv) publish(t *testing.T, uploadID, version, number, status string, readyAt int64) {
+func (e *updateTestEnv) publish(t *testing.T, uploadID, version, number string, status databasev1.BuildStatus, readyAt int64) {
 	t.Helper()
 	if _, err := e.db.Client.Build.Create().
-		SetUploadID(uploadID).SetProjectID(e.projectID).SetPlatform("ios").SetStatus(build.Status(status)).
-		SetStorageKey("builds/" + uploadID + "/app.ipa").SetBundleID("com.example.demo").
+		SetUploadId(uploadID).SetProjectId(e.projectID).SetPlatform(databasev1.Platform_PLATFORM_IOS).SetStatus(status).
+		SetStorageKey("builds/" + uploadID + "/app.ipa").SetBundleId("com.example.demo").
 		SetBundleVersion(version).SetBuildNumber(number).SetReleaseNotes("fix bugs").
 		SetFileSize(12345678).SetIconKey("builds/" + uploadID + "/icon.png").
 		SetReadyAt(readyAt).SetCreatedAt(readyAt).Save(t.Context()); err != nil {
@@ -124,7 +124,7 @@ type updateLatestPayload struct {
 func TestUpdateEndpointReturnsLatestForCleanedUpClientVersion(t *testing.T) {
 	env := newUpdateTestEnv(t)
 	const latestID = "11111111-1111-4111-8111-111111111111"
-	env.publish(t, latestID, "1.3.0", "50", "ready", 1766000000)
+	env.publish(t, latestID, "1.3.0", "50", databasev1.BuildStatus_BUILD_STATUS_READY, 1766000000)
 
 	status, body := env.get(t, "platform=ios&bundle_id=com.example.demo&bundle_version=1.0.0&build_number=4")
 	if status != http.StatusOK {
@@ -171,7 +171,7 @@ func TestUpdateEndpointReturnsLatestForCleanedUpClientVersion(t *testing.T) {
 func TestUpdateEndpointWithoutMatchOrBuilds(t *testing.T) {
 	env := newUpdateTestEnv(t)
 	const pendingID = "33333333-3333-4333-8333-333333333333"
-	env.publish(t, pendingID, "1.0.0", "1", "pending", 0)
+	env.publish(t, pendingID, "1.0.0", "1", databasev1.BuildStatus_BUILD_STATUS_PENDING, 0)
 
 	for _, query := range []string{
 		"platform=ios&bundle_id=com.example.unknown&bundle_version=1.0.0&build_number=1",

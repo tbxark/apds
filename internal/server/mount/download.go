@@ -15,11 +15,9 @@ import (
 	"github.com/go-sphere/httpx/stdx"
 	"github.com/go-sphere/sphere/storage/storageerr"
 	"github.com/go-sphere/sphere/storage/urlhandler"
+	databasev1 "github.com/tbxark/apds/api/database/v1"
 	biz "github.com/tbxark/apds/internal/biz/distribution"
 	"github.com/tbxark/apds/internal/pkg/access"
-	"github.com/tbxark/apds/internal/pkg/database/ent"
-	"github.com/tbxark/apds/internal/pkg/database/ent/build"
-	"github.com/tbxark/apds/internal/pkg/database/ent/project"
 	"github.com/tbxark/apds/internal/pkg/installpage"
 )
 
@@ -132,19 +130,19 @@ func (a *App) projectInstallPage(ctx httpx.Context) error {
 	now := time.Now()
 	var unlockExpires time.Time
 	if p.PasswordHash != "" {
-		subject := strconv.FormatInt(p.ID, 10)
+		subject := strconv.FormatInt(p.Id, 10)
 		cookie, _ := ctx.Cookie(unlockCookieName(subject))
 		unlockExpires = a.grants.Expiry(cookie, "unlock", subject, p.AccessVersion, now)
 		if unlockExpires.IsZero() {
 			return a.passwordPage(ctx, p, false, lang)
 		}
 	}
-	builds, err := a.uc.ListRecentReadyBuildsByProject(ctx.Context(), p.ID, projectHistoryLimit)
+	builds, err := a.uc.ListRecentReadyBuildsByProject(ctx.Context(), p.Id, projectHistoryLimit)
 	if err != nil {
 		return installError(ctx, err)
 	}
 	if len(builds) == 0 {
-		body, renderErr := a.pages.EmptyProject(p.Name, platformLabel(p.Platform), p.BundleID, lang)
+		body, renderErr := a.pages.EmptyProject(p.Name, platformLabel(p.Platform), p.BundleId, lang)
 		if renderErr != nil {
 			return renderErr
 		}
@@ -153,7 +151,7 @@ func (a *App) projectInstallPage(ctx httpx.Context) error {
 	latest := builds[0]
 	grant := ""
 	if p.PasswordHash != "" {
-		grant = a.grants.Issue("download", latest.UploadID, p.AccessVersion, now.Add(downloadGrantLifetime))
+		grant = a.grants.Issue("download", latest.UploadId, p.AccessVersion, now.Add(downloadGrantLifetime))
 	}
 	base := a.baseURL(ctx)
 	shareURL := a.uc.ProjectURLAt(base, p.Slug)
@@ -171,7 +169,7 @@ func (a *App) projectInstallPage(ctx httpx.Context) error {
 				Size:         installpage.HumanSize(item.FileSize),
 				When:         installpage.PublishedAt(item).Format(time.RFC3339),
 				ReleaseNotes: item.ReleaseNotes,
-				URL:          "/get/" + item.UploadID,
+				URL:          "/get/" + item.UploadId,
 				Current:      idx == 0,
 			})
 		}
@@ -202,7 +200,7 @@ func (a *App) unlockProject(ctx httpx.Context) error {
 	if err != nil {
 		return installError(ctx, err)
 	}
-	return a.handleUnlockSubmit(ctx, p, "/get/"+row.UploadID)
+	return a.handleUnlockSubmit(ctx, p, "/get/"+row.UploadId)
 }
 
 func (a *App) unlockProjectBySlug(ctx httpx.Context) error {
@@ -217,7 +215,7 @@ func (a *App) unlockProjectBySlug(ctx httpx.Context) error {
 	return a.handleUnlockSubmit(ctx, p, "/p/"+p.Slug)
 }
 
-func (a *App) handleUnlockSubmit(ctx httpx.Context, p *ent.Project, redirectTo string) error {
+func (a *App) handleUnlockSubmit(ctx httpx.Context, p *databasev1.Project, redirectTo string) error {
 	lang := preferLang(ctx)
 	if p.PasswordHash == "" {
 		return ctx.Redirect(http.StatusSeeOther, redirectTo)
@@ -230,7 +228,7 @@ func (a *App) handleUnlockSubmit(ctx httpx.Context, p *ent.Project, redirectTo s
 	if err != nil || !access.CheckPassword(p.PasswordHash, form.Get("password")) {
 		return a.passwordPage(ctx, p, true, lang)
 	}
-	subject := strconv.FormatInt(p.ID, 10)
+	subject := strconv.FormatInt(p.Id, 10)
 	unlock := a.grants.Issue("unlock", subject, p.AccessVersion, time.Now().Add(unlockLifetime))
 	ctx.SetCookie(a.cookie(ctx, unlockCookieName(subject), unlock, "/", int(unlockLifetime.Seconds())))
 	return ctx.Redirect(http.StatusSeeOther, redirectTo)
@@ -242,7 +240,7 @@ func (a *App) installPlist(ctx httpx.Context) error {
 	if err != nil {
 		return installError(ctx, err)
 	}
-	if row.Platform != build.PlatformIos {
+	if row.Platform != databasev1.Platform_PLATFORM_IOS {
 		return installError(ctx, biz.ErrBuildNotFound)
 	}
 	grant := ctx.Query(downloadGrantParam)
@@ -286,7 +284,7 @@ func (a *App) serveIcon(ctx httpx.Context) error {
 	return ctx.Bytes(http.StatusOK, data, "image/png")
 }
 
-func (a *App) canViewIcon(ctx httpx.Context, row *ent.Build, p *ent.Project) bool {
+func (a *App) canViewIcon(ctx httpx.Context, row *databasev1.Build, p *databasev1.Project) bool {
 	if p.PasswordHash == "" {
 		return true
 	}
@@ -296,7 +294,7 @@ func (a *App) canViewIcon(ctx httpx.Context, row *ent.Build, p *ent.Project) boo
 	if a.isAdminSession(ctx) {
 		return true
 	}
-	subject := strconv.FormatInt(p.ID, 10)
+	subject := strconv.FormatInt(p.Id, 10)
 	cookie, _ := ctx.Cookie(unlockCookieName(subject))
 	return !a.grants.Expiry(cookie, "unlock", subject, p.AccessVersion, time.Now()).IsZero()
 }
@@ -315,7 +313,7 @@ func (a *App) authorizeFile(next httpx.Handler) httpx.Handler {
 			return err
 		}
 		if ctx.Method() == http.MethodGet && startsWholeDownload(ctx.Header("Range")) {
-			a.uc.IncrementDownloadCount(ctx.Context(), row.ID)
+			a.uc.IncrementDownloadCount(ctx.Context(), row.Id)
 		}
 		return nil
 	}
@@ -330,33 +328,33 @@ func startsWholeDownload(rangeHeader string) bool {
 	return rng == "" || rng == "bytes=0-"
 }
 
-func (a *App) resolveDownloadGrant(ctx httpx.Context, row *ent.Build, p *ent.Project) (grant string, locked bool) {
+func (a *App) resolveDownloadGrant(ctx httpx.Context, row *databasev1.Build, p *databasev1.Project) (grant string, locked bool) {
 	if p.PasswordHash == "" {
 		return "", false
 	}
-	subject := strconv.FormatInt(p.ID, 10)
+	subject := strconv.FormatInt(p.Id, 10)
 	cookie, _ := ctx.Cookie(unlockCookieName(subject))
 	now := time.Now()
 	expires := a.grants.Expiry(cookie, "unlock", subject, p.AccessVersion, now)
 	if expires.IsZero() {
 		return "", true
 	}
-	return a.grants.Issue("download", row.UploadID, p.AccessVersion, now.Add(downloadGrantLifetime)), false
+	return a.grants.Issue("download", row.UploadId, p.AccessVersion, now.Add(downloadGrantLifetime)), false
 }
 
-func (a *App) canDownload(row *ent.Build, p *ent.Project, grant string) bool {
+func (a *App) canDownload(row *databasev1.Build, p *databasev1.Project, grant string) bool {
 	if grant == "" {
 		return p.PasswordHash == ""
 	}
-	return !a.grants.Expiry(grant, "download", row.UploadID, p.AccessVersion, time.Now()).IsZero()
+	return !a.grants.Expiry(grant, "download", row.UploadId, p.AccessVersion, time.Now()).IsZero()
 }
 
-func (a *App) installable(ctx httpx.Context) (*ent.Build, *ent.Project, error) {
+func (a *App) installable(ctx httpx.Context) (*databasev1.Build, *databasev1.Project, error) {
 	row, err := a.uc.GetInstallable(ctx.Context(), ctx.Param("upload_id"))
 	if err != nil {
 		return nil, nil, err
 	}
-	p, err := a.uc.Project(ctx.Context(), row.ProjectID)
+	p, err := a.uc.Project(ctx.Context(), row.ProjectId)
 	return row, p, err
 }
 
@@ -371,7 +369,7 @@ func (a *App) baseURL(ctx httpx.Context) string {
 }
 
 // packageURL is the download URL of the build's package under base.
-func (a *App) packageURL(base string, row *ent.Build, grant string) string {
+func (a *App) packageURL(base string, row *databasev1.Build, grant string) string {
 	handler, err := urlhandler.NewHandler(base + "/files")
 	if err != nil {
 		return ""
@@ -383,7 +381,7 @@ func (a *App) packageURL(base string, row *ent.Build, grant string) string {
 	return link + "?" + url.Values{downloadGrantParam: {grant}}.Encode()
 }
 
-func (a *App) iconURL(row *ent.Build, grant string) string {
+func (a *App) iconURL(row *databasev1.Build, grant string) string {
 	base := a.uc.IconURL(row)
 	if base == "" {
 		return ""
@@ -394,7 +392,7 @@ func (a *App) iconURL(row *ent.Build, grant string) string {
 	return base + "?" + url.Values{downloadGrantParam: {grant}}.Encode()
 }
 
-func (a *App) passwordPage(ctx httpx.Context, p *ent.Project, failed bool, lang string) error {
+func (a *App) passwordPage(ctx httpx.Context, p *databasev1.Project, failed bool, lang string) error {
 	body, err := a.pages.Password(p.Name, platformLabel(p.Platform), failed, lang)
 	if err != nil {
 		return err
@@ -406,8 +404,8 @@ func (a *App) passwordPage(ctx httpx.Context, p *ent.Project, failed bool, lang 
 	return html(ctx, status, body)
 }
 
-func platformLabel(p project.Platform) string {
-	if p == project.PlatformIos {
+func platformLabel(p databasev1.Platform) string {
+	if p == databasev1.Platform_PLATFORM_IOS {
 		return "iOS"
 	}
 	return "Android"

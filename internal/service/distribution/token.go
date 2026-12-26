@@ -8,9 +8,9 @@ import (
 
 	"google.golang.org/protobuf/types/known/timestamppb"
 
+	databasev1 "github.com/tbxark/apds/api/database/v1"
 	distributionv1 "github.com/tbxark/apds/api/distribution/v1"
 	"github.com/tbxark/apds/internal/biz/distribution"
-	"github.com/tbxark/apds/internal/pkg/database/ent"
 )
 
 var _ distributionv1.TokenServiceHTTPServer = (*Service)(nil)
@@ -76,9 +76,9 @@ func (s *Service) RevokeToken(ctx context.Context, req *distributionv1.RevokeTok
 	return &distributionv1.RevokeTokenResponse{TokenId: req.GetTokenId()}, nil
 }
 
-func toToken(row *ent.Token) *distributionv1.Token {
+func toToken(row *databasev1.Token) *distributionv1.Token {
 	return &distributionv1.Token{
-		Id:         strconv.FormatInt(row.ID, 10),
+		Id:         strconv.FormatInt(row.Id, 10),
 		Name:       row.Name,
 		Prefix:     row.Prefix,
 		CreatedAt:  timestamppb.New(time.Unix(row.CreatedAt, 0).UTC()),

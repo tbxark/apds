@@ -2,7 +2,7 @@
 
 ## Project Structure
 
-APDS distributes iOS and Android builds. The Go server starts in `cmd/server/` and the CLI lives in `cmd/apds/`. HTTP routes are mounted in `internal/server/`. Distribution handlers live in `internal/service/distribution/`, with business logic in `internal/biz/distribution/`. Ent schemas are in `internal/pkg/database/schema/`, and protobuf contracts are in `proto/<domain>/v1/`. The React console lives in `web/src/`, with static files in `web/public/`. Go tests sit alongside the code they cover.
+APDS distributes iOS and Android builds. The Go server starts in `cmd/server/` and the CLI lives in `cmd/apds/`. HTTP routes are mounted in `internal/server/`. Distribution handlers live in `internal/service/distribution/`, with business logic in `internal/biz/distribution/`. Protobuf contracts are in `proto/<domain>/v1/`. The database tables are the messages of `proto/database/v1/`, from which [protent](https://github.com/go-sphere/protent) generates the client in `internal/pkg/database/db/`. The React console lives in `web/src/`, with static files in `web/public/`. Go tests sit alongside the code they cover.
 
 ## Build and Local Development
 

@@ -6,16 +6,15 @@ import (
 	"io"
 	"testing"
 
+	databasev1 "github.com/tbxark/apds/api/database/v1"
 	"github.com/tbxark/apds/internal/config"
-	"github.com/tbxark/apds/internal/pkg/database/ent"
-	"github.com/tbxark/apds/internal/pkg/database/ent/build"
 )
 
 func TestPlistRendersWellFormedXML(t *testing.T) {
 	r := New(config.Distribution{InstallPage: config.InstallPageConfig{Title: "App Distribution"}})
-	out, err := r.Plist(&ent.Build{
+	out, err := r.Plist(&databasev1.Build{
 		AppTitle:      "KUMIY & Friends",
-		BundleID:      "com.zdmaker.kumiy",
+		BundleId:      "com.zdmaker.kumiy",
 		BundleVersion: "1.0.0",
 	}, "https://example.com/files/builds/1/app.ipa?a=1&b=2")
 	if err != nil {
@@ -56,7 +55,7 @@ func TestDownloadFootersLinkToRepository(t *testing.T) {
 			t.Errorf("expected brand and repository link in footer, got %q", footer)
 		}
 	}
-	check(r.Render(RenderOptions{Row: &ent.Build{Platform: build.PlatformAndroid}}))
+	check(r.Render(RenderOptions{Row: &databasev1.Build{Platform: databasev1.Platform_PLATFORM_ANDROID}}))
 	check(r.EmptyProject("Demo", "Android", "org.example.demo", "zh"))
 	check(r.Password("Demo", "Android", false, "en"))
 }
@@ -76,16 +75,16 @@ func TestUDIDPageQuotesSessionLifetimes(t *testing.T) {
 
 func TestUDIDLinkOnIOSDownloads(t *testing.T) {
 	for _, tc := range []struct {
-		platform build.Platform
+		platform databasev1.Platform
 		base     string
 		want     bool
 	}{
-		{build.PlatformIos, "https://apps.example.org/demo/", true},
-		{build.PlatformAndroid, "https://apps.example.org/demo/", false},
-		{build.PlatformIos, "http://localhost:8899", false},
+		{databasev1.Platform_PLATFORM_IOS, "https://apps.example.org/demo/", true},
+		{databasev1.Platform_PLATFORM_ANDROID, "https://apps.example.org/demo/", false},
+		{databasev1.Platform_PLATFORM_IOS, "http://localhost:8899", false},
 	} {
 		r := New(config.Distribution{PublicBaseURL: tc.base})
-		html, err := r.Render(RenderOptions{Row: &ent.Build{Platform: tc.platform}, UDIDURL: config.Distribution{PublicBaseURL: tc.base}.UDIDURL(), Lang: "zh"})
+		html, err := r.Render(RenderOptions{Row: &databasev1.Build{Platform: tc.platform}, UDIDURL: config.Distribution{PublicBaseURL: tc.base}.UDIDURL(), Lang: "zh"})
 		if err != nil {
 			t.Fatal(err)
 		}

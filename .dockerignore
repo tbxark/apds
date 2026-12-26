@@ -4,7 +4,7 @@
 /build
 /var
 /api
-/internal/pkg/database/ent
+/internal/pkg/database/db
 /swagger
 /config.json
 /config.deploy.json

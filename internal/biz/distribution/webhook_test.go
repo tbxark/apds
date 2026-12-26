@@ -8,7 +8,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/tbxark/apds/internal/pkg/database/ent"
+	databasev1 "github.com/tbxark/apds/api/database/v1"
 )
 
 func TestWebhookClientRefusesPrivateAddressesByDefault(t *testing.T) {
@@ -76,8 +76,8 @@ func deliver(t *testing.T, statuses ...int) int32 {
 
 	s := newAuditSite(t)
 	s.uc.webhookClient = newWebhookClient(true)
-	p := &ent.Project{ID: 1, Slug: "demo", WebhookURL: server.URL}
-	s.uc.dispatchBuildWebhook(p, &ent.Build{UploadID: idKept}, "ci")
+	p := &databasev1.Project{Id: 1, Slug: "demo", WebhookUrl: server.URL}
+	s.uc.dispatchBuildWebhook(p, &databasev1.Build{UploadId: idKept}, "ci")
 	time.Sleep(300 * time.Millisecond)
 	return hits.Load()
 }
@@ -104,7 +104,7 @@ func TestWebhookDoesNotRetryAClientError(t *testing.T) {
 // not copy it into the error shown in the console or written to the log.
 func TestWebhookFailureDoesNotRevealTheURL(t *testing.T) {
 	s, p := newDeleteSite(t)
-	_, err := s.uc.TestProjectWebhook(s.ctx, p.ID, "http://127.0.0.1:1/robot/send?access_token=s3cr3t-token", "", "")
+	_, err := s.uc.TestProjectWebhook(s.ctx, p.Id, "http://127.0.0.1:1/robot/send?access_token=s3cr3t-token", "", "")
 	if err == nil {
 		t.Fatal("delivery to a refused address succeeded")
 	}

@@ -1,0 +1,309 @@
+syntax = "proto3";
+
+// The tables of the server's database. Generation writes their client to
+// internal/pkg/database/db. After a change here, raise SchemaVersion in
+// internal/pkg/database/open.go.
+package database.v1;
+
+import "sphere/protent/protent.proto";
+
+// Platform is the operating system a package installs on.
+enum Platform {
+  PLATFORM_UNSPECIFIED = 0;
+  PLATFORM_IOS = 1 [(sphere.protent.enum_string) = "ios"];
+  PLATFORM_ANDROID = 2 [(sphere.protent.enum_string) = "android"];
+}
+
+enum BuildStatus {
+  BUILD_STATUS_UNSPECIFIED = 0;
+  // The upload is authorized, the package not confirmed.
+  BUILD_STATUS_PENDING = 1 [(sphere.protent.enum_string) = "pending"];
+  // The metadata is parsed and the public entry points are live.
+  BUILD_STATUS_READY = 2 [(sphere.protent.enum_string) = "ready"];
+}
+
+enum StagedUploadStatus {
+  STAGED_UPLOAD_STATUS_UNSPECIFIED = 0;
+  STAGED_UPLOAD_STATUS_PENDING = 1 [(sphere.protent.enum_string) = "pending"];
+  STAGED_UPLOAD_STATUS_PARSED = 2 [(sphere.protent.enum_string) = "parsed"];
+}
+
+// WebhookFormat is the body of the publish webhook: APDS JSON, or a chat
+// message for that service's bot.
+enum WebhookFormat {
+  WEBHOOK_FORMAT_UNSPECIFIED = 0;
+  WEBHOOK_FORMAT_JSON = 1 [(sphere.protent.enum_string) = "json"];
+  WEBHOOK_FORMAT_FEISHU = 2 [(sphere.protent.enum_string) = "feishu"];
+  WEBHOOK_FORMAT_DINGTALK = 3 [(sphere.protent.enum_string) = "dingtalk"];
+  WEBHOOK_FORMAT_WECOM = 4 [(sphere.protent.enum_string) = "wecom"];
+  WEBHOOK_FORMAT_SLACK = 5 [(sphere.protent.enum_string) = "slack"];
+}
+
+// Project is a registered app.
+message Project {
+  option (sphere.protent.table) = {
+    indexes: [
+      {
+        fields: [
+          "platform",
+          "bundle_id"
+        ]
+        unique: true
+      }
+    ]
+  };
+
+  int64 id = 1 [(sphere.protent.column) = {default_func: "next_id"}];
+  string name = 2 [(sphere.protent.column) = {
+    required: true
+    size: 100
+  }];
+  string description = 3 [(sphere.protent.column) = {size: 500}];
+  // The name in the short link.
+  string slug = 4 [(sphere.protent.column) = {
+    required: true
+    unique: true
+    size: 64
+  }];
+  Platform platform = 5 [(sphere.protent.column) = {
+    required: true
+    immutable: true
+  }];
+  string bundle_id = 6 [(sphere.protent.column) = {
+    required: true
+    immutable: true
+    size: 256
+  }];
+  // Empty if anyone can download.
+  string password_hash = 7 [(sphere.protent.column) = {sensitive: true}];
+  // Raised with every password change, which revokes the access given before.
+  int64 access_version = 8 [(sphere.protent.column) = {default: "1"}];
+  // Downloads of builds that were deleted, kept so project totals survive cleanup.
+  int64 retired_downloads = 9;
+  // Ready builds to keep; 0 is all of them.
+  int64 max_builds = 10;
+  string webhook_url = 11 [(sphere.protent.column) = {size: 1024}];
+  string webhook_secret = 12 [(sphere.protent.column) = {
+    sensitive: true
+    size: 256
+  }];
+  WebhookFormat webhook_format = 13 [(sphere.protent.column) = {default: "WEBHOOK_FORMAT_JSON"}];
+  int64 created_at = 14 [(sphere.protent.column) = {auto_time: AUTO_TIME_CREATE}];
+  int64 updated_at = 15 [(sphere.protent.column) = {auto_time: AUTO_TIME_UPDATE}];
+}
+
+// Provision is the provisioning profile embedded in an iOS package. It is
+// stored as JSON.
+message Provision {
+  string name = 1;
+  string type = 2;
+  string team_name = 3;
+  int64 expires_at = 4;
+  repeated string devices = 5;
+}
+
+// Build is a package of a project.
+message Build {
+  option (sphere.protent.table) = {
+    indexes: [
+      {
+        // Latest ready build for one bundle ID and platform.
+        fields: [
+          "bundle_id",
+          "platform",
+          "status",
+          "created_at"
+        ]
+      },
+      {
+        fields: [
+          "project_id",
+          "id"
+        ]
+      },
+      {
+        fields: [
+          "project_id",
+          "status",
+          "id"
+        ]
+      },
+      {
+        // Sweep of pending builds older than the configured TTL.
+        fields: [
+          "status",
+          "created_at"
+        ]
+      }
+    ]
+  };
+
+  int64 id = 1 [(sphere.protent.column) = {default_func: "next_id"}];
+  int64 project_id = 2 [(sphere.protent.column) = {
+    required: true
+    immutable: true
+    references: "database.v1.Project"
+    on_delete: ON_DELETE_RESTRICT
+  }];
+  // The token that authorized the upload; 0 is the administrator.
+  int64 upload_token_id = 3 [(sphere.protent.column) = {immutable: true}];
+  // Public identifier: lowercase UUIDv4. Appears in every public URL.
+  string upload_id = 4 [(sphere.protent.column) = {
+    required: true
+    unique: true
+    immutable: true
+  }];
+  // Derived from the file extension the upload authorization was requested for.
+  Platform platform = 5 [(sphere.protent.column) = {
+    required: true
+    immutable: true
+  }];
+  BuildStatus status = 6 [(sphere.protent.column) = {default: "BUILD_STATUS_PENDING"}];
+  // builds/<upload_id>/app.ipa or app.apk.
+  string storage_key = 7 [(sphere.protent.column) = {
+    required: true
+    unique: true
+    immutable: true
+  }];
+  // Empty until the build is ready, like the other metadata of the package.
+  string app_title = 8 [(sphere.protent.column) = {size: 256}];
+  string bundle_id = 9 [(sphere.protent.column) = {size: 256}];
+  string bundle_version = 10 [(sphere.protent.column) = {size: 64}];
+  // iOS CFBundleVersion or Android versionCode.
+  string build_number = 11 [(sphere.protent.column) = {size: 64}];
+  string release_notes = 12 [(sphere.protent.column) = {size: 4000}];
+  // builds/<upload_id>/icon.png, or empty if the package has no icon.
+  string icon_key = 13;
+  Provision provision = 14;
+  // Number of authorized package downloads.
+  int64 download_count = 15;
+  // Size of the package in bytes.
+  int64 file_size = 16;
+  int64 created_at = 17 [(sphere.protent.column) = {auto_time: AUTO_TIME_CREATE}];
+  int64 updated_at = 18 [(sphere.protent.column) = {auto_time: AUTO_TIME_UPDATE}];
+  // When the build was confirmed; 0 while pending.
+  int64 ready_at = 19;
+}
+
+// Token authorizes uploads to one project.
+message Token {
+  option (sphere.protent.table) = {
+    indexes: [
+      {
+        fields: [
+          "project_id",
+          "revoked_at",
+          "id"
+        ]
+      }
+    ]
+  };
+
+  int64 id = 1 [(sphere.protent.column) = {default_func: "next_id"}];
+  int64 project_id = 2 [(sphere.protent.column) = {
+    required: true
+    immutable: true
+    references: "database.v1.Project"
+    on_delete: ON_DELETE_RESTRICT
+  }];
+  // Human-readable label; not unique.
+  string name = 3 [(sphere.protent.column) = {
+    required: true
+    size: 64
+  }];
+  // First 8 characters of the secret, for display only.
+  string prefix = 4 [(sphere.protent.column) = {
+    required: true
+    immutable: true
+  }];
+  // Hex SHA-256 of the secret. The secret itself is never stored.
+  string token_hash = 5 [(sphere.protent.column) = {
+    required: true
+    unique: true
+    immutable: true
+  }];
+  int64 created_at = 6 [(sphere.protent.column) = {auto_time: AUTO_TIME_CREATE}];
+  int64 last_used_at = 7;
+  // 0 while the token is active.
+  int64 revoked_at = 8;
+}
+
+// StagedUpload is a package the administrator uploaded before it is bound to an
+// existing or newly created project.
+message StagedUpload {
+  option (sphere.protent.table) = {
+    indexes: [
+      {
+        fields: ["created_at"]
+      }
+    ]
+  };
+
+  int64 id = 1 [(sphere.protent.column) = {default_func: "next_id"}];
+  string upload_id = 2 [(sphere.protent.column) = {
+    required: true
+    unique: true
+    immutable: true
+  }];
+  Platform platform = 3 [(sphere.protent.column) = {
+    required: true
+    immutable: true
+  }];
+  StagedUploadStatus status = 4 [(sphere.protent.column) = {default: "STAGED_UPLOAD_STATUS_PENDING"}];
+  string storage_key = 5 [(sphere.protent.column) = {
+    required: true
+    unique: true
+    immutable: true
+  }];
+  string icon_key = 6;
+  string app_title = 7 [(sphere.protent.column) = {size: 256}];
+  string bundle_id = 8 [(sphere.protent.column) = {size: 256}];
+  string bundle_version = 9 [(sphere.protent.column) = {size: 64}];
+  string build_number = 10 [(sphere.protent.column) = {size: 64}];
+  Provision provision = 11;
+  int64 file_size = 12;
+  int64 created_at = 13 [(sphere.protent.column) = {auto_time: AUTO_TIME_CREATE}];
+  int64 updated_at = 14 [(sphere.protent.column) = {auto_time: AUTO_TIME_UPDATE}];
+}
+
+// AdminSession is a sign-in to the console.
+message AdminSession {
+  option (sphere.protent.table) = {
+    indexes: [
+      {
+        fields: ["expires_at"]
+      }
+    ]
+  };
+
+  int64 id = 1 [(sphere.protent.column) = {default_func: "next_id"}];
+  string session_hash = 2 [(sphere.protent.column) = {
+    required: true
+    unique: true
+    immutable: true
+  }];
+  // The identity that signed in.
+  string admin_hash = 3 [(sphere.protent.column) = {
+    required: true
+    immutable: true
+  }];
+  int64 expires_at = 4;
+  int64 created_at = 5 [(sphere.protent.column) = {auto_time: AUTO_TIME_CREATE}];
+}
+
+// SystemKV holds the settings the server keeps for itself.
+message SystemKV {
+  option (sphere.protent.table) = {name: "system_kvs"};
+
+  int64 id = 1 [(sphere.protent.column) = {default_func: "next_id"}];
+  string key = 2 [(sphere.protent.column) = {
+    required: true
+    unique: true
+    immutable: true
+  }];
+  string value = 3 [(sphere.protent.column) = {
+    sensitive: true
+    text: true
+  }];
+  int64 updated_at = 4 [(sphere.protent.column) = {auto_time: AUTO_TIME_UPDATE}];
+}

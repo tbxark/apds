@@ -8,12 +8,10 @@ import (
 
 	"google.golang.org/protobuf/types/known/timestamppb"
 
+	databasev1 "github.com/tbxark/apds/api/database/v1"
 	distributionv1 "github.com/tbxark/apds/api/distribution/v1"
 	"github.com/tbxark/apds/internal/biz/distribution"
 	"github.com/tbxark/apds/internal/config"
-	"github.com/tbxark/apds/internal/pkg/database/ent"
-	"github.com/tbxark/apds/internal/pkg/database/ent/build"
-	"github.com/tbxark/apds/internal/pkg/database/ent/stagedupload"
 )
 
 // Service implements the generated distribution HTTP servers.
@@ -26,34 +24,34 @@ func NewService(uc *distribution.Usecase, conf config.Distribution) *Service {
 	return &Service{uc: uc, settings: systemSettings(conf)}
 }
 
-func (s *Service) toBuild(row *ent.Build, tokenNames map[int64]string) (*distributionv1.Build, string) {
+func (s *Service) toBuild(row *databasev1.Build, tokenNames map[int64]string) (*distributionv1.Build, string) {
 	if row == nil {
 		return nil, ""
 	}
 	return &distributionv1.Build{
-		UploadId:      row.UploadID,
+		UploadId:      row.UploadId,
 		Platform:      platformOf(row.Platform),
 		Status:        statusOf(row.Status),
 		AppTitle:      row.AppTitle,
-		BundleId:      row.BundleID,
+		BundleId:      row.BundleId,
 		BundleVersion: row.BundleVersion,
 		BuildNumber:   row.BuildNumber,
 		ReleaseNotes:  row.ReleaseNotes,
 		IconUrl:       s.uc.IconURL(row),
 		DownloadCount: row.DownloadCount,
 		UploadSource:  distribution.UploadSource(row, tokenNames),
-		ProjectId:     strconv.FormatInt(row.ProjectID, 10),
+		ProjectId:     strconv.FormatInt(row.ProjectId, 10),
 		FileSize:      row.FileSize,
 		CreatedAt:     timestamppb.New(time.Unix(row.CreatedAt, 0).UTC()),
 		ReadyAt:       unixTS(row.ReadyAt),
 	}, s.uc.InstallURL(row)
 }
 
-func (s *Service) tokenNamesForBuilds(ctx context.Context, rows ...*ent.Build) map[int64]string {
+func (s *Service) tokenNamesForBuilds(ctx context.Context, rows ...*databasev1.Build) map[int64]string {
 	ids := make([]int64, 0, len(rows))
 	for _, row := range rows {
-		if row != nil && row.UploadTokenID != 0 {
-			ids = append(ids, row.UploadTokenID)
+		if row != nil && row.UploadTokenId != 0 {
+			ids = append(ids, row.UploadTokenId)
 		}
 	}
 	names, err := s.uc.ResolveTokenNames(ctx, ids)
@@ -63,42 +61,38 @@ func (s *Service) tokenNamesForBuilds(ctx context.Context, rows ...*ent.Build) m
 	return names
 }
 
-func buildPlatformFromStaged(platform stagedupload.Platform) build.Platform {
-	return build.Platform(platform)
-}
-
-func (s *Service) toUploadProject(row *ent.Project) *distributionv1.UploadProject {
+func (s *Service) toUploadProject(row *databasev1.Project) *distributionv1.UploadProject {
 	if row == nil {
 		return nil
 	}
 	slug := row.Slug
 	return &distributionv1.UploadProject{
-		Id:                strconv.FormatInt(row.ID, 10),
+		Id:                strconv.FormatInt(row.Id, 10),
 		Name:              row.Name,
-		Platform:          platformOf(build.Platform(row.Platform)),
-		BundleId:          row.BundleID,
+		Platform:          platformOf(row.Platform),
+		BundleId:          row.BundleId,
 		Slug:              slug,
 		ProjectUrl:        s.uc.ProjectURL(slug),
 		PasswordProtected: row.PasswordHash != "",
 	}
 }
 
-func platformOf(platform build.Platform) distributionv1.Platform {
+func platformOf(platform databasev1.Platform) distributionv1.Platform {
 	switch platform {
-	case build.PlatformIos:
+	case databasev1.Platform_PLATFORM_IOS:
 		return distributionv1.Platform_PLATFORM_IOS
-	case build.PlatformAndroid:
+	case databasev1.Platform_PLATFORM_ANDROID:
 		return distributionv1.Platform_PLATFORM_ANDROID
 	default:
 		return distributionv1.Platform_PLATFORM_UNSPECIFIED
 	}
 }
 
-func statusOf(status build.Status) distributionv1.BuildStatus {
+func statusOf(status databasev1.BuildStatus) distributionv1.BuildStatus {
 	switch status {
-	case build.StatusPending:
+	case databasev1.BuildStatus_BUILD_STATUS_PENDING:
 		return distributionv1.BuildStatus_BUILD_STATUS_PENDING
-	case build.StatusReady:
+	case databasev1.BuildStatus_BUILD_STATUS_READY:
 		return distributionv1.BuildStatus_BUILD_STATUS_READY
 	default:
 		return distributionv1.BuildStatus_BUILD_STATUS_UNSPECIFIED

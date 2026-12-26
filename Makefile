@@ -44,7 +44,7 @@ GOLANGCI_LINT   ?= golangci-lint
 .PHONY: \
 	build build/all web/build web/lint web/test clean \
 	codegen-check codegen-baseline codegen-verify \
-	gen/wire gen/conf gen/deps gen/db gen/proto gen/all \
+	gen/wire gen/conf gen/deps gen/proto gen/all \
 	build/docker build/multi-docker deploy \
 	run run/race deps-update tidy test lint fmt check \
 	install install/codegen install/apds init help
@@ -78,6 +78,7 @@ web/test: ## Run the console tests with its installed dependencies
 # ---------- Generate Tools ----------
 clean: ## Clean gen code and build files
 	rm -rf ./api/*
+	rm -rf ./internal/pkg/database/db
 	rm -rf ./build/*
 
 gen/wire: ## Generate wire code
@@ -92,10 +93,7 @@ gen/deps: ## Refresh buf dependencies
 	$(BUF_CLI) dep update
 	$(BUF_CLI) dep prune
 
-gen/db: ## Generate ent code
-	$(GO) generate ./internal/pkg/database/...
-
-gen/proto: ## Generate proto files and run protoc plugins
+gen/proto: ## Generate the API and the database client from proto files
 	$(BUF_CLI) generate --clean
 	$(BUF_CLI) generate --template buf.binding.yaml
 
@@ -107,7 +105,7 @@ gen/docs: gen/proto ## Generate distribution Swagger JSON
 gen/dts: gen/docs ## Generate the web TypeScript API client
 	cd web && npm run gen:api
 
-gen/all: gen/db gen/proto ## Generate all Go code
+gen/all: gen/proto ## Generate all Go code
 	$(MAKE) gen/wire
 	$(MAKE) fmt
 	$(MAKE) tidy

@@ -10,21 +10,23 @@ import (
 	"strings"
 	"sync"
 
+	"github.com/go-sphere/protent"
 	"github.com/go-sphere/sphere/storage"
 	"github.com/go-sphere/sphere/storage/local"
 	"github.com/go-sphere/sphere/storage/storageerr"
+	databasev1 "github.com/tbxark/apds/api/database/v1"
 	"github.com/tbxark/apds/internal/config"
 	"github.com/tbxark/apds/internal/pkg/database"
-	"github.com/tbxark/apds/internal/pkg/database/ent"
-	"github.com/tbxark/apds/internal/pkg/database/ent/build"
-	"github.com/tbxark/apds/internal/pkg/database/ent/stagedupload"
-	"github.com/tbxark/apds/internal/pkg/database/ent/token"
+	"github.com/tbxark/apds/internal/pkg/database/db"
+	"github.com/tbxark/apds/internal/pkg/database/db/build"
+	"github.com/tbxark/apds/internal/pkg/database/db/stagedupload"
+	"github.com/tbxark/apds/internal/pkg/database/db/token"
 )
 
 type ArtifactStore struct {
 	*local.Client
 	root  string
-	db    *ent.Client
+	db    *db.Client
 	locks keyedLocks
 }
 
@@ -99,11 +101,11 @@ func (s *ArtifactStore) UploadFile(ctx context.Context, reader io.Reader, key st
 	defer s.lock(path.Base(path.Dir(key)))()
 
 	row, err := s.db.Build.Query().
-		Where(build.StorageKeyEQ(key), build.StatusEQ(build.StatusPending)).
+		Where(build.StorageKeyEQ(key), build.StatusEQ(databasev1.BuildStatus_BUILD_STATUS_PENDING)).
 		Only(ctx)
-	if ent.IsNotFound(err) {
+	if protent.IsNotFound(err) {
 		staged, stagedErr := s.db.StagedUpload.Query().
-			Where(stagedupload.StorageKeyEQ(key), stagedupload.StatusEQ(stagedupload.StatusPending)).
+			Where(stagedupload.StorageKeyEQ(key), stagedupload.StatusEQ(databasev1.StagedUploadStatus_STAGED_UPLOAD_STATUS_PENDING)).
 			Exist(ctx)
 		if stagedErr != nil {
 			return "", stagedErr
@@ -116,8 +118,8 @@ func (s *ArtifactStore) UploadFile(ctx context.Context, reader io.Reader, key st
 	if err != nil {
 		return "", err
 	}
-	if row.UploadTokenID != 0 {
-		active, err := s.db.Token.Query().Where(token.IDEQ(row.UploadTokenID), token.RevokedAtEQ(0)).Exist(ctx)
+	if row.UploadTokenId != 0 {
+		active, err := s.db.Token.Query().Where(token.IdEQ(row.UploadTokenId), token.RevokedAtEQ(0)).Exist(ctx)
 		if err != nil {
 			return "", err
 		}
@@ -130,7 +132,7 @@ func (s *ArtifactStore) UploadFile(ctx context.Context, reader io.Reader, key st
 
 func (s *ArtifactStore) DownloadFile(ctx context.Context, key string) (storage.DownloadResult, error) {
 	ready, err := s.db.Build.Query().
-		Where(build.StorageKeyEQ(key), build.StatusEQ(build.StatusReady)).
+		Where(build.StorageKeyEQ(key), build.StatusEQ(databasev1.BuildStatus_BUILD_STATUS_READY)).
 		Exist(ctx)
 	if err != nil {
 		return storage.DownloadResult{}, err

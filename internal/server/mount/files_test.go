@@ -5,12 +5,14 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+
+	databasev1 "github.com/tbxark/apds/api/database/v1"
 )
 
 func TestFilesAnswerHeadAndRange(t *testing.T) {
 	env := newUpdateTestEnv(t)
 	const id = "11111111-1111-4111-8111-111111111111"
-	env.publish(t, id, "1.3.0", "50", "ready", 1766000000) // writes the 7-byte body "package"
+	env.publish(t, id, "1.3.0", "50", databasev1.BuildStatus_BUILD_STATUS_READY, 1766000000) // writes the 7-byte body "package"
 	path := "/files/builds/" + id + "/app.ipa"
 
 	do := func(method, rng string) *httptest.ResponseRecorder {

@@ -8,10 +8,10 @@ import (
 	"strings"
 	"testing"
 
+	databasev1 "github.com/tbxark/apds/api/database/v1"
 	"github.com/tbxark/apds/internal/backup"
 	"github.com/tbxark/apds/internal/config"
 	"github.com/tbxark/apds/internal/pkg/database"
-	"github.com/tbxark/apds/internal/pkg/database/ent"
 )
 
 type site struct {
@@ -46,9 +46,9 @@ func newSite(t *testing.T) *site {
 	}}
 }
 
-func (s *site) project(t *testing.T) *ent.Project {
+func (s *site) project(t *testing.T) *databasev1.Project {
 	t.Helper()
-	p, err := s.db.Client.Project.Create().SetName("Demo").SetSlug("demo").SetPlatform("ios").SetBundleID("com.example.demo").Save(context.Background())
+	p, err := s.db.Client.Project.Create().SetName("Demo").SetSlug("demo").SetPlatform(databasev1.Platform_PLATFORM_IOS).SetBundleId("com.example.demo").Save(context.Background())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -56,11 +56,11 @@ func (s *site) project(t *testing.T) *ent.Project {
 }
 
 // build stores a published build and its package file.
-func (s *site) build(t *testing.T, p *ent.Project, id, icon string) {
+func (s *site) build(t *testing.T, p *databasev1.Project, id, icon string) {
 	t.Helper()
 	key := "builds/" + id + "/app.ipa"
-	create := s.db.Client.Build.Create().SetUploadID(id).SetProjectID(p.ID).SetPlatform("ios").
-		SetStatus("ready").SetStorageKey(key).SetBundleID("com.example.demo")
+	create := s.db.Client.Build.Create().SetUploadId(id).SetProjectId(p.Id).SetPlatform(databasev1.Platform_PLATFORM_IOS).
+		SetStatus(databasev1.BuildStatus_BUILD_STATUS_READY).SetStorageKey(key).SetBundleId("com.example.demo")
 	s.write(t, key, "package "+id)
 	if icon != "" {
 		create.SetIconKey(icon)

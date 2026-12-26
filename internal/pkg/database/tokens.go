@@ -6,7 +6,8 @@ import (
 	"encoding/hex"
 
 	"github.com/go-sphere/sphere/utils/secure"
-	"github.com/tbxark/apds/internal/pkg/database/ent"
+	databasev1 "github.com/tbxark/apds/api/database/v1"
+	"github.com/tbxark/apds/internal/pkg/database/db"
 )
 
 // HashToken produces the digest used to store and look up a bearer token.
@@ -16,10 +17,10 @@ func HashToken(secret string) string {
 }
 
 // IssueToken inserts a new token and returns its plaintext once.
-func IssueToken(ctx context.Context, tokens *ent.TokenClient, projectID int64, name string) (*ent.Token, string, error) {
+func IssueToken(ctx context.Context, tokens *db.TokenClient, projectID int64, name string) (*databasev1.Token, string, error) {
 	secret := secure.RandString(40)
 	row, err := tokens.Create().
-		SetProjectID(projectID).
+		SetProjectId(projectID).
 		SetName(name).
 		SetPrefix(secret[:8]).
 		SetTokenHash(HashToken(secret)).

@@ -1,4 +1,5 @@
-package schema
+// Package id generates the primary keys of the database.
+package id
 
 import (
 	"sync/atomic"
@@ -6,11 +7,11 @@ import (
 	"github.com/go-sphere/sphere/utils/idgenerator"
 )
 
-// nextID holds the generator behind every primary key DefaultFunc. It is
+// next holds the generator behind the primary key of every table. It is
 // swapped once while the database client is assembled, before the server
 // accepts traffic; atomic.Pointer keeps that swap race-free even when a test
 // replaces it while another goroutine inserts.
-var nextID atomic.Pointer[func() int64]
+var next atomic.Pointer[func() int64]
 
 func init() {
 	SetWorkerID(1)
@@ -20,11 +21,11 @@ func init() {
 // database client initialization, before any insert.
 func SetWorkerID(workerID uint16) {
 	gen := idgenerator.NewIdGenerator(workerID)
-	nextID.Store(&gen)
+	next.Store(&gen)
 }
 
-// nextIDFunc returns the next identifier. Ids are time-ordered, so rows created
+// Next returns the next identifier. Ids are time-ordered, so rows created
 // within the same second can be ordered by id.
-func nextIDFunc() int64 {
-	return (*nextID.Load())()
+func Next() int64 {
+	return (*next.Load())()
 }

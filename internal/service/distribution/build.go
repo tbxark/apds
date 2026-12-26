@@ -6,9 +6,9 @@ import (
 	"github.com/go-sphere/sphere/log"
 	"google.golang.org/protobuf/types/known/timestamppb"
 
+	databasev1 "github.com/tbxark/apds/api/database/v1"
 	distributionv1 "github.com/tbxark/apds/api/distribution/v1"
 	"github.com/tbxark/apds/internal/biz/distribution"
-	"github.com/tbxark/apds/internal/pkg/apppackage"
 )
 
 var _ distributionv1.BuildServiceHTTPServer = (*Service)(nil)
@@ -43,7 +43,7 @@ func (s *Service) InspectBuildUpload(ctx context.Context, req *distributionv1.In
 	return &distributionv1.InspectBuildUploadResponse{
 		UploadId: res.UploadID,
 		Package: &distributionv1.PackagePreview{
-			Platform:      platformOf(buildPlatformFromStaged(res.Platform)),
+			Platform:      platformOf(res.Platform),
 			AppTitle:      res.AppTitle,
 			BundleId:      res.BundleID,
 			BundleVersion: res.BundleVersion,
@@ -106,8 +106,8 @@ func (s *Service) GetBuildProvision(ctx context.Context, req *distributionv1.Get
 	return &distributionv1.GetBuildProvisionResponse{Provision: toProvision(provision)}, nil
 }
 
-func toProvision(p apppackage.Provision) *distributionv1.ProvisionProfile {
-	if !p.Present() {
+func toProvision(p *databasev1.Provision) *distributionv1.ProvisionProfile {
+	if p.GetType() == "" {
 		return nil
 	}
 	return &distributionv1.ProvisionProfile{

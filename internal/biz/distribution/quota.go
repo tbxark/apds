@@ -3,7 +3,8 @@ package distribution
 import (
 	"context"
 
-	"github.com/tbxark/apds/internal/pkg/database/ent/build"
+	databasev1 "github.com/tbxark/apds/api/database/v1"
+	"github.com/tbxark/apds/internal/pkg/database/db/build"
 )
 
 // checkPendingQuota refuses a new upload authorization while too many are
@@ -15,7 +16,7 @@ func (u *Usecase) checkPendingQuota(ctx context.Context, tokenID int64) error {
 	limits := u.conf.Upload
 	if tokenID != 0 {
 		own, err := u.db.Build.Query().
-			Where(build.StatusEQ(build.StatusPending), build.UploadTokenIDEQ(tokenID)).
+			Where(build.StatusEQ(databasev1.BuildStatus_BUILD_STATUS_PENDING), build.UploadTokenIdEQ(tokenID)).
 			Count(ctx)
 		if err != nil {
 			return err
@@ -24,7 +25,7 @@ func (u *Usecase) checkPendingQuota(ctx context.Context, tokenID int64) error {
 			return ErrTooManyUploads
 		}
 	}
-	builds, err := u.db.Build.Query().Where(build.StatusEQ(build.StatusPending)).Count(ctx)
+	builds, err := u.db.Build.Query().Where(build.StatusEQ(databasev1.BuildStatus_BUILD_STATUS_PENDING)).Count(ctx)
 	if err != nil {
 		return err
 	}

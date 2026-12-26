@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	databasev1 "github.com/tbxark/apds/api/database/v1"
 	"github.com/tbxark/apds/internal/config"
 	"github.com/tbxark/apds/internal/pkg/database"
 )
@@ -79,13 +80,13 @@ func key(id, name string) string { return "builds/" + id + "/" + name }
 // populate builds the situations the audit tells apart.
 func (s *auditSite) populate(t *testing.T) {
 	t.Helper()
-	p, err := s.uc.db.Project.Create().SetName("Demo").SetSlug("demo").SetPlatform("ios").SetBundleID("com.example.demo").Save(s.ctx)
+	p, err := s.uc.db.Project.Create().SetName("Demo").SetSlug("demo").SetPlatform(databasev1.Platform_PLATFORM_IOS).SetBundleId("com.example.demo").Save(s.ctx)
 	if err != nil {
 		t.Fatal(err)
 	}
 	ready := func(id, icon string) {
-		create := s.uc.db.Build.Create().SetUploadID(id).SetProjectID(p.ID).SetPlatform("ios").
-			SetStatus("ready").SetStorageKey(key(id, "app.ipa")).SetBundleID("com.example.demo")
+		create := s.uc.db.Build.Create().SetUploadId(id).SetProjectId(p.Id).SetPlatform(databasev1.Platform_PLATFORM_IOS).
+			SetStatus(databasev1.BuildStatus_BUILD_STATUS_READY).SetStorageKey(key(id, "app.ipa")).SetBundleId("com.example.demo")
 		if icon != "" {
 			create.SetIconKey(icon)
 		}
@@ -100,7 +101,7 @@ func (s *auditSite) populate(t *testing.T) {
 	// A published build whose package is gone.
 	ready(idMissing, "")
 	// A staged upload still waiting for its package to be inspected.
-	if _, err := s.uc.db.StagedUpload.Create().SetUploadID(idStaged).SetPlatform("ios").SetStorageKey(key(idStaged, "app.ipa")).Save(s.ctx); err != nil {
+	if _, err := s.uc.db.StagedUpload.Create().SetUploadId(idStaged).SetPlatform(databasev1.Platform_PLATFORM_IOS).SetStorageKey(key(idStaged, "app.ipa")).Save(s.ctx); err != nil {
 		t.Fatal(err)
 	}
 	s.put(t, key(idStaged, "app.ipa"), 48*time.Hour)
@@ -169,7 +170,7 @@ func TestRemoveOrphanSpareFileThatGainedARow(t *testing.T) {
 	s.populate(t)
 	// The audit saw this file unreferenced; before it is removed a row names it.
 	orphan := StoredFile{Key: key(idStray, "icon.png"), Size: 4}
-	if _, err := s.uc.db.StagedUpload.Create().SetUploadID(idStray).SetPlatform("ios").
+	if _, err := s.uc.db.StagedUpload.Create().SetUploadId(idStray).SetPlatform(databasev1.Platform_PLATFORM_IOS).
 		SetStorageKey(key(idStray, "app.ipa")).SetIconKey(orphan.Key).Save(s.ctx); err != nil {
 		t.Fatal(err)
 	}

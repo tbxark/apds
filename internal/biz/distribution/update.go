@@ -4,15 +4,13 @@ import (
 	"context"
 	"strings"
 
-	"github.com/tbxark/apds/internal/pkg/database/ent"
-	"github.com/tbxark/apds/internal/pkg/database/ent/build"
-	"github.com/tbxark/apds/internal/pkg/database/ent/project"
+	databasev1 "github.com/tbxark/apds/api/database/v1"
 )
 
 // UpdateCheck is the result of looking up the newest installable build for a
 // client. Latest is nil when no project or no ready build matches.
 type UpdateCheck struct {
-	Latest          *ent.Build
+	Latest          *databasev1.Build
 	UpdateAvailable bool
 }
 
@@ -20,8 +18,8 @@ type UpdateCheck struct {
 // most recently published ready build against the client's version. Lookup is
 // by project rather than by the client's version, so a client whose build has
 // been cleaned up still receives the current latest build.
-func (u *Usecase) CheckUpdate(ctx context.Context, platform build.Platform, bundleID, bundleVersion, buildNumber string) (UpdateCheck, error) {
-	p, err := u.projectByPlatformBundle(ctx, project.Platform(platform), bundleID)
+func (u *Usecase) CheckUpdate(ctx context.Context, platform databasev1.Platform, bundleID, bundleVersion, buildNumber string) (UpdateCheck, error) {
+	p, err := u.projectByPlatformBundle(ctx, platform, bundleID)
 	if err != nil {
 		return UpdateCheck{}, err
 	}
@@ -34,7 +32,7 @@ func (u *Usecase) CheckUpdate(ctx context.Context, platform build.Platform, bund
 	if p.PasswordHash != "" {
 		return UpdateCheck{}, nil
 	}
-	builds, err := u.ListRecentReadyBuildsByProject(ctx, p.ID, 1)
+	builds, err := u.ListRecentReadyBuildsByProject(ctx, p.Id, 1)
 	if err != nil {
 		return UpdateCheck{}, err
 	}
@@ -55,9 +53,9 @@ func (u *Usecase) CheckUpdate(ctx context.Context, platform build.Platform, bund
 // often restarts with each version. A field that either side lacks, or that
 // is not dotted numeric, is skipped; when nothing decides, there is no update,
 // so a client never gets offered a build it cannot be shown to be older than.
-func latestIsNewer(platform build.Platform, latest *ent.Build, bundleVersion, buildNumber string) bool {
+func latestIsNewer(platform databasev1.Platform, latest *databasev1.Build, bundleVersion, buildNumber string) bool {
 	keys := [2][2]string{{latest.BundleVersion, bundleVersion}, {latest.BuildNumber, buildNumber}}
-	if platform == build.PlatformAndroid {
+	if platform == databasev1.Platform_PLATFORM_ANDROID {
 		keys[0], keys[1] = keys[1], keys[0]
 	}
 	for _, k := range keys {

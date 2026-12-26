@@ -6,9 +6,8 @@ import (
 	"time"
 
 	"github.com/go-sphere/httpx"
+	databasev1 "github.com/tbxark/apds/api/database/v1"
 	distributionv1 "github.com/tbxark/apds/api/distribution/v1"
-	"github.com/tbxark/apds/internal/pkg/database/ent"
-	"github.com/tbxark/apds/internal/pkg/database/ent/build"
 )
 
 // updateLatestBuild is the JSON shape of the latest installable build returned
@@ -58,9 +57,9 @@ func (a *App) checkUpdate(ctx httpx.Context) error {
 	return ctx.JSON(http.StatusOK, resp)
 }
 
-func (a *App) updateLatestBuild(base string, row *ent.Build) *updateLatestBuild {
+func (a *App) updateLatestBuild(base string, row *databasev1.Build) *updateLatestBuild {
 	return &updateLatestBuild{
-		UploadID:      row.UploadID,
+		UploadID:      row.UploadId,
 		BundleVersion: row.BundleVersion,
 		BuildNumber:   row.BuildNumber,
 		ReleaseNotes:  row.ReleaseNotes,
@@ -71,7 +70,7 @@ func (a *App) updateLatestBuild(base string, row *ent.Build) *updateLatestBuild 
 	}
 }
 
-func formatReadyAt(row *ent.Build) string {
+func formatReadyAt(row *databasev1.Build) string {
 	ts := row.ReadyAt
 	if ts == 0 {
 		ts = row.CreatedAt
@@ -82,13 +81,13 @@ func formatReadyAt(row *ent.Build) string {
 	return time.Unix(ts, 0).UTC().Format(time.RFC3339)
 }
 
-func parseUpdatePlatform(raw string) (build.Platform, bool) {
+func parseUpdatePlatform(raw string) (databasev1.Platform, bool) {
 	switch raw {
 	case "ios":
-		return build.PlatformIos, true
+		return databasev1.Platform_PLATFORM_IOS, true
 	case "android":
-		return build.PlatformAndroid, true
+		return databasev1.Platform_PLATFORM_ANDROID, true
 	default:
-		return "", false
+		return databasev1.Platform_PLATFORM_UNSPECIFIED, false
 	}
 }

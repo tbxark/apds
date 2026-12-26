@@ -7,27 +7,32 @@ import (
 	"errors"
 	"fmt"
 	"net/url"
+	"regexp"
 	"strconv"
 	"strings"
 	"time"
 	"unicode"
 	"unicode/utf8"
 
-	"entgo.io/ent/dialect/sql"
+	"github.com/go-sphere/protent"
+	"github.com/go-sphere/protent/ent/dialect/sql"
 	"github.com/go-sphere/sphere/log"
+	databasev1 "github.com/tbxark/apds/api/database/v1"
 	"github.com/tbxark/apds/internal/pkg/access"
-	"github.com/tbxark/apds/internal/pkg/database/ent"
-	"github.com/tbxark/apds/internal/pkg/database/ent/build"
-	"github.com/tbxark/apds/internal/pkg/database/ent/project"
-	"github.com/tbxark/apds/internal/pkg/database/ent/token"
-	"github.com/tbxark/apds/internal/pkg/database/schema"
+	"github.com/tbxark/apds/internal/pkg/database/db/build"
+	"github.com/tbxark/apds/internal/pkg/database/db/enums"
+	"github.com/tbxark/apds/internal/pkg/database/db/project"
+	"github.com/tbxark/apds/internal/pkg/database/db/token"
 )
+
+// slugPattern is an acceptable project short-link slug.
+var slugPattern = regexp.MustCompile(`^[a-z0-9](?:[a-z0-9-]{0,62}[a-z0-9])?$`)
 
 type CreateProjectInput struct {
 	Name        string
 	Description string
 	Slug        string
-	Platform    project.Platform
+	Platform    databasev1.Platform
 	BundleID    string
 	Password    string
 	MaxBuilds   int
@@ -51,13 +56,13 @@ type ProjectSummary struct {
 	BuildCount     int64
 	TotalFileSize  int64
 	TotalDownloads int64
-	LatestBuild    *ent.Build
+	LatestBuild    *databasev1.Build
 }
 
 // newestReadyFirst orders ready builds by when they were published. IDs follow
 // the order uploads were authorized, which differs when a slow upload finishes
 // after a later one, so the ID only breaks ties within the same second.
-var newestReadyFirst = []build.OrderOption{build.ByReadyAt(sql.OrderDesc()), build.ByID(sql.OrderDesc())}
+var newestReadyFirst = []func(*sql.Selector){build.ByReadyAt(sql.OrderDesc()), build.ById(sql.OrderDesc())}
 
 func (u *Usecase) ProjectURL(slug string) string {
 	return u.ProjectURLAt(u.conf.PublicBaseURL, slug)
@@ -71,29 +76,30 @@ func (u *Usecase) ProjectURLAt(base, slug string) string {
 	return strings.TrimRight(base, "/") + "/p/" + slug
 }
 
-func (u *Usecase) Project(ctx context.Context, id int64) (*ent.Project, error) {
+func (u *Usecase) Project(ctx context.Context, id int64) (*databasev1.Project, error) {
 	p, err := u.db.Project.Get(ctx, id)
-	if ent.IsNotFound(err) {
+	if protent.IsNotFound(err) {
 		return nil, ErrProjectNotFound
 	}
 	return p, err
 }
 
-func (u *Usecase) ProjectBySlug(ctx context.Context, slug string) (*ent.Project, error) {
+func (u *Usecase) ProjectBySlug(ctx context.Context, slug string) (*databasev1.Project, error) {
 	slug = strings.TrimSpace(strings.ToLower(slug))
 	if slug == "" {
 		return nil, ErrProjectNotFound
 	}
 	p, err := u.db.Project.Query().Where(project.SlugEQ(slug)).Only(ctx)
-	if ent.IsNotFound(err) {
+	if protent.IsNotFound(err) {
 		return nil, ErrProjectNotFound
 	}
 	return p, err
 }
 
-func (u *Usecase) CreateProject(ctx context.Context, in CreateProjectInput) (*ent.Project, error) {
+func (u *Usecase) CreateProject(ctx context.Context, in CreateProjectInput) (*databasev1.Project, error) {
 	name := strings.TrimSpace(in.Name)
-	if name == "" {
+	description := strings.TrimSpace(in.Description)
+	if name == "" || hasControl(name, "") || hasControl(description, lineControls) {
 		return nil, ErrInvalidParameter
 	}
 	if in.MaxBuilds < 0 || in.MaxBuilds > 1000 {
@@ -104,7 +110,7 @@ func (u *Usecase) CreateProject(ctx context.Context, in CreateProjectInput) (*en
 		return nil, err
 	}
 	exists, err := u.db.Project.Query().
-		Where(project.PlatformEQ(in.Platform), project.BundleIDEQ(in.BundleID)).
+		Where(project.PlatformEQ(in.Platform), project.BundleIdEQ(in.BundleID)).
 		Exist(ctx)
 	if err != nil {
 		return nil, err
@@ -112,25 +118,25 @@ func (u *Usecase) CreateProject(ctx context.Context, in CreateProjectInput) (*en
 	if exists {
 		return nil, ErrDuplicateProject
 	}
-	slug, err := u.allocateSlug(ctx, in.Slug, name, in.BundleID, string(in.Platform), 0)
+	slug, err := u.allocateSlug(ctx, in.Slug, name, in.BundleID, in.Platform, 0)
 	if err != nil {
 		return nil, err
 	}
 	p, err := u.db.Project.Create().
 		SetName(name).
-		SetDescription(strings.TrimSpace(in.Description)).
+		SetDescription(description).
 		SetSlug(slug).
 		SetPlatform(in.Platform).
-		SetBundleID(in.BundleID).
+		SetBundleId(in.BundleID).
 		SetPasswordHash(hash).
-		SetMaxBuilds(in.MaxBuilds).
+		SetMaxBuilds(int64(in.MaxBuilds)).
 		Save(ctx)
-	if ent.IsValidationError(err) {
+	if protent.IsValidationError(err) {
 		return nil, ErrInvalidParameter
 	}
-	if ent.IsConstraintError(err) {
+	if protent.IsConstraintError(err) {
 		// Re-check whether platform+bundle_id or slug collided.
-		dupBundle, _ := u.db.Project.Query().Where(project.PlatformEQ(in.Platform), project.BundleIDEQ(in.BundleID)).Exist(ctx)
+		dupBundle, _ := u.db.Project.Query().Where(project.PlatformEQ(in.Platform), project.BundleIdEQ(in.BundleID)).Exist(ctx)
 		if dupBundle {
 			return nil, ErrDuplicateProject
 		}
@@ -139,34 +145,40 @@ func (u *Usecase) CreateProject(ctx context.Context, in CreateProjectInput) (*en
 	return p, err
 }
 
-func (u *Usecase) UpdateProject(ctx context.Context, in UpdateProjectInput) (*ent.Project, error) {
+func (u *Usecase) UpdateProject(ctx context.Context, in UpdateProjectInput) (*databasev1.Project, error) {
 	p, err := u.Project(ctx, in.ID)
 	if err != nil {
 		return nil, err
 	}
 	name := strings.TrimSpace(in.Name)
+	description := strings.TrimSpace(in.Description)
 	if name == "" || in.MaxBuilds < 0 || in.MaxBuilds > 1000 {
+		return nil, ErrInvalidParameter
+	}
+	if hasControl(name, "") || hasControl(description, lineControls) || hasControl(in.WebhookSecret, "") {
 		return nil, ErrInvalidParameter
 	}
 	webhookURL := strings.TrimSpace(in.WebhookURL)
 	if err := validateWebhookTarget(webhookURL); err != nil {
 		return nil, ErrInvalidParameter
 	}
-	if in.WebhookFormat != "" && !validWebhookFormat(in.WebhookFormat) {
+	// An empty format parses as unspecified.
+	format, err := enums.WebhookFormat.Parse(in.WebhookFormat)
+	if err != nil {
 		return nil, ErrInvalidParameter
 	}
-	slug, err := u.allocateSlug(ctx, in.Slug, name, p.BundleID, string(p.Platform), p.ID)
+	slug, err := u.allocateSlug(ctx, in.Slug, name, p.BundleId, p.Platform, p.Id)
 	if err != nil {
 		return nil, err
 	}
-	update := u.db.Project.UpdateOneID(p.ID).
+	update := u.db.Project.UpdateOneID(p.Id).
 		SetName(name).
-		SetDescription(strings.TrimSpace(in.Description)).
+		SetDescription(description).
 		SetSlug(slug).
-		SetMaxBuilds(in.MaxBuilds).
-		SetWebhookURL(webhookURL)
-	if in.WebhookFormat != "" {
-		update.SetWebhookFormat(project.WebhookFormat(in.WebhookFormat))
+		SetMaxBuilds(int64(in.MaxBuilds)).
+		SetWebhookUrl(webhookURL)
+	if format != databasev1.WebhookFormat_WEBHOOK_FORMAT_UNSPECIFIED {
+		update.SetWebhookFormat(format)
 	}
 	switch {
 	case in.ClearWebhookSecret:
@@ -175,36 +187,36 @@ func (u *Usecase) UpdateProject(ctx context.Context, in UpdateProjectInput) (*en
 		update.SetWebhookSecret(in.WebhookSecret)
 	}
 	saved, err := update.Save(ctx)
-	if ent.IsNotFound(err) {
+	if protent.IsNotFound(err) {
 		return nil, ErrProjectNotFound
 	}
-	if ent.IsValidationError(err) {
+	if protent.IsValidationError(err) {
 		return nil, ErrInvalidParameter
 	}
-	if ent.IsConstraintError(err) {
+	if protent.IsConstraintError(err) {
 		return nil, ErrDuplicateSlug
 	}
 	if err != nil {
 		return nil, err
 	}
 	if saved.MaxBuilds > 0 {
-		u.EnforceProjectRetention(ctx, saved.ID, saved.MaxBuilds)
+		u.EnforceProjectRetention(ctx, saved.Id, int(saved.MaxBuilds))
 	}
 	return saved, nil
 }
 
-func (u *Usecase) ListProjects(ctx context.Context) ([]*ent.Project, error) {
-	return u.db.Project.Query().Order(project.ByName(), project.ByID()).All(ctx)
+func (u *Usecase) ListProjects(ctx context.Context) ([]*databasev1.Project, error) {
+	return u.db.Project.Query().Order(project.ByName(), project.ById()).All(ctx)
 }
 
-func (u *Usecase) ProjectSummaries(ctx context.Context, projects []*ent.Project) (map[int64]ProjectSummary, error) {
+func (u *Usecase) ProjectSummaries(ctx context.Context, projects []*databasev1.Project) (map[int64]ProjectSummary, error) {
 	summaries := make(map[int64]ProjectSummary, len(projects))
 	if len(projects) == 0 {
 		return summaries, nil
 	}
 	ids := make([]int64, 0, len(projects))
 	for _, p := range projects {
-		ids = append(ids, p.ID)
+		ids = append(ids, p.Id)
 	}
 	var totals []struct {
 		ProjectID int64 `json:"project_id"`
@@ -213,12 +225,12 @@ func (u *Usecase) ProjectSummaries(ctx context.Context, projects []*ent.Project)
 		Downloads int64 `json:"downloads"`
 	}
 	if err := u.db.Build.Query().
-		Where(build.ProjectIDIn(ids...), build.StatusEQ(build.StatusReady)).
-		GroupBy(build.FieldProjectID).
+		Where(build.ProjectIdIn(ids...), build.StatusEQ(databasev1.BuildStatus_BUILD_STATUS_READY)).
+		GroupBy(build.FieldProjectId).
 		Aggregate(
-			ent.As(ent.Count(), "n"),
-			ent.As(ent.Sum(build.FieldFileSize), "size"),
-			ent.As(ent.Sum(build.FieldDownloadCount), "downloads"),
+			protent.As(protent.Count(), "n"),
+			protent.As(protent.Sum(build.FieldFileSize), "size"),
+			protent.As(protent.Sum(build.FieldDownloadCount), "downloads"),
 		).Scan(ctx, &totals); err != nil {
 		return nil, err
 	}
@@ -229,13 +241,13 @@ func (u *Usecase) ProjectSummaries(ctx context.Context, projects []*ent.Project)
 		if p.RetiredDownloads == 0 {
 			continue
 		}
-		s := summaries[p.ID]
+		s := summaries[p.Id]
 		s.TotalDownloads += p.RetiredDownloads
-		summaries[p.ID] = s
+		summaries[p.Id] = s
 	}
 	for _, t := range totals {
 		row, err := u.db.Build.Query().
-			Where(build.ProjectIDEQ(t.ProjectID), build.StatusEQ(build.StatusReady)).
+			Where(build.ProjectIdEQ(t.ProjectID), build.StatusEQ(databasev1.BuildStatus_BUILD_STATUS_READY)).
 			Order(newestReadyFirst...).
 			First(ctx)
 		if err != nil {
@@ -248,13 +260,13 @@ func (u *Usecase) ProjectSummaries(ctx context.Context, projects []*ent.Project)
 	return summaries, nil
 }
 
-func (u *Usecase) UpdateProjectAccess(ctx context.Context, id int64, password string) (*ent.Project, error) {
+func (u *Usecase) UpdateProjectAccess(ctx context.Context, id int64, password string) (*databasev1.Project, error) {
 	hash, err := projectPassword(password)
 	if err != nil {
 		return nil, err
 	}
 	p, err := u.db.Project.UpdateOneID(id).SetPasswordHash(hash).AddAccessVersion(1).Save(ctx)
-	if ent.IsNotFound(err) {
+	if protent.IsNotFound(err) {
 		return nil, ErrProjectNotFound
 	}
 	return p, err
@@ -265,7 +277,7 @@ func (u *Usecase) DeleteProject(ctx context.Context, id int64, force bool) (err 
 		return err
 	}
 	if !force {
-		published, err := u.db.Build.Query().Where(build.ProjectIDEQ(id), build.StatusEQ(build.StatusReady)).Exist(ctx)
+		published, err := u.db.Build.Query().Where(build.ProjectIdEQ(id), build.StatusEQ(databasev1.BuildStatus_BUILD_STATUS_READY)).Exist(ctx)
 		if err != nil {
 			return err
 		}
@@ -276,12 +288,12 @@ func (u *Usecase) DeleteProject(ctx context.Context, id int64, force bool) (err 
 	// Stop upload tokens first, so no new pending build appears while the
 	// project's builds are being removed. Uploads check their token on every PUT.
 	// If the delete then fails, the project stays, and so do its tokens.
-	active, err := u.db.Token.Query().Where(token.ProjectIDEQ(id), token.RevokedAtEQ(0)).IDs(ctx)
+	active, err := u.db.Token.Query().Where(token.ProjectIdEQ(id), token.RevokedAtEQ(0)).IDs(ctx)
 	if err != nil {
 		return err
 	}
 	if len(active) > 0 {
-		if _, err := u.db.Token.Update().Where(token.IDIn(active...)).SetRevokedAt(time.Now().Unix()).Save(ctx); err != nil {
+		if _, err := u.db.Token.Update().Where(token.IdIn(active...)).SetRevokedAt(time.Now().Unix()).Save(ctx); err != nil {
 			return err
 		}
 		defer func() {
@@ -290,43 +302,43 @@ func (u *Usecase) DeleteProject(ctx context.Context, id int64, force bool) (err 
 			}
 			restore, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
 			defer cancel()
-			if _, restoreErr := u.db.Token.Update().Where(token.IDIn(active...)).SetRevokedAt(0).Save(restore); restoreErr != nil {
+			if _, restoreErr := u.db.Token.Update().Where(token.IdIn(active...)).SetRevokedAt(0).Save(restore); restoreErr != nil {
 				log.Error("restoring upload tokens after a failed project delete", log.Int64("project_id", id), log.Err(restoreErr))
 			}
 		}()
 	}
 	// A project without a published build is deleted along with its pending
 	// uploads; a forced delete takes every build.
-	doomed := build.ProjectIDEQ(id)
+	doomed := build.ProjectIdEQ(id)
 	if !force {
-		doomed = build.And(doomed, build.StatusEQ(build.StatusPending))
+		doomed = build.And(doomed, build.StatusEQ(databasev1.BuildStatus_BUILD_STATUS_PENDING))
 	}
 	builds, err := u.db.Build.Query().Where(doomed).All(ctx)
 	if err != nil {
 		return err
 	}
 	for _, row := range builds {
-		if err := u.Delete(ctx, row.UploadID); err != nil && !errors.Is(err, ErrBuildNotFound) {
+		if err := u.Delete(ctx, row.UploadId); err != nil && !errors.Is(err, ErrBuildNotFound) {
 			return err
 		}
 	}
-	tx, err := u.db.Tx(ctx)
+	tx, err := u.db.BeginTx(ctx, nil)
 	if err != nil {
 		return err
 	}
 	defer func() { _ = tx.Rollback() }()
-	hasBuilds, err := tx.Build.Query().Where(build.ProjectIDEQ(id)).Exist(ctx)
+	hasBuilds, err := tx.Build.Query().Where(build.ProjectIdEQ(id)).Exist(ctx)
 	if err != nil {
 		return err
 	}
 	if hasBuilds {
 		return ErrProjectHasBuilds
 	}
-	if _, err := tx.Token.Delete().Where(token.ProjectIDEQ(id)).Exec(ctx); err != nil {
+	if _, err := tx.Token.Delete().Where(token.ProjectIdEQ(id)).Exec(ctx); err != nil {
 		return err
 	}
 	if err := tx.Project.DeleteOneID(id).Exec(ctx); err != nil {
-		if ent.IsNotFound(err) {
+		if protent.IsNotFound(err) {
 			return ErrProjectNotFound
 		}
 		return err
@@ -334,16 +346,16 @@ func (u *Usecase) DeleteProject(ctx context.Context, id int64, force bool) (err 
 	return tx.Commit()
 }
 
-func (u *Usecase) ListProjectBuilds(ctx context.Context, id, page int64, size int, search, status string) ([]*ent.Build, int64, int64, error) {
+func (u *Usecase) ListProjectBuilds(ctx context.Context, id, page int64, size int, search, status string) ([]*databasev1.Build, int64, int64, error) {
 	if _, err := u.Project(ctx, id); err != nil {
 		return nil, 0, 0, err
 	}
-	query := u.db.Build.Query().Where(build.ProjectIDEQ(id))
+	query := u.db.Build.Query().Where(build.ProjectIdEQ(id))
 	switch status {
 	case "ready":
-		query = query.Where(build.StatusEQ(build.StatusReady))
+		query = query.Where(build.StatusEQ(databasev1.BuildStatus_BUILD_STATUS_READY))
 	case "pending":
-		query = query.Where(build.StatusEQ(build.StatusPending))
+		query = query.Where(build.StatusEQ(databasev1.BuildStatus_BUILD_STATUS_PENDING))
 	}
 	if q := strings.TrimSpace(search); q != "" {
 		query = query.Where(build.Or(
@@ -351,7 +363,7 @@ func (u *Usecase) ListProjectBuilds(ctx context.Context, id, page int64, size in
 			build.BundleVersionContainsFold(q),
 			build.BuildNumberContainsFold(q),
 			build.ReleaseNotesContainsFold(q),
-			build.UploadIDContainsFold(q),
+			build.UploadIdContainsFold(q),
 		))
 	}
 	count, err := query.Clone().Count(ctx)
@@ -362,23 +374,23 @@ func (u *Usecase) ListProjectBuilds(ctx context.Context, id, page int64, size in
 	if page >= pages {
 		return nil, pages, int64(count), nil
 	}
-	rows, err := query.Order(build.ByID(sql.OrderDesc())).Offset(int(page) * size).Limit(size).All(ctx)
+	rows, err := query.Order(build.ById(sql.OrderDesc())).Offset(int(page) * size).Limit(size).All(ctx)
 	return rows, pages, int64(count), err
 }
 
-func (u *Usecase) ListRecentReadyBuildsByProject(ctx context.Context, projectID int64, limit int) ([]*ent.Build, error) {
+func (u *Usecase) ListRecentReadyBuildsByProject(ctx context.Context, projectID int64, limit int) ([]*databasev1.Build, error) {
 	if limit <= 0 {
 		limit = 10
 	}
 	rows, err := u.db.Build.Query().
-		Where(build.ProjectIDEQ(projectID), build.StatusEQ(build.StatusReady)).
+		Where(build.ProjectIdEQ(projectID), build.StatusEQ(databasev1.BuildStatus_BUILD_STATUS_READY)).
 		Order(newestReadyFirst...).
 		Limit(limit * 2).
 		All(ctx)
 	if err != nil {
 		return nil, err
 	}
-	available := make([]*ent.Build, 0, min(len(rows), limit))
+	available := make([]*databasev1.Build, 0, min(len(rows), limit))
 	for _, row := range rows {
 		exists, err := u.store.IsFileExists(ctx, row.StorageKey)
 		if err != nil {
@@ -419,7 +431,7 @@ func (u *Usecase) CleanupBuilds(ctx context.Context, projectID int64, keepLatest
 // deleteOlderReadyBuilds keeps going after a failed delete and returns the joined errors.
 func (u *Usecase) deleteOlderReadyBuilds(ctx context.Context, projectID int64, keep int) (int64, error) {
 	excess, err := u.db.Build.Query().
-		Where(build.ProjectIDEQ(projectID), build.StatusEQ(build.StatusReady)).
+		Where(build.ProjectIdEQ(projectID), build.StatusEQ(databasev1.BuildStatus_BUILD_STATUS_READY)).
 		Order(newestReadyFirst...).
 		Offset(keep).
 		All(ctx)
@@ -431,27 +443,27 @@ func (u *Usecase) deleteOlderReadyBuilds(ctx context.Context, projectID int64, k
 		errs    []error
 	)
 	for _, row := range excess {
-		err := u.Delete(ctx, row.UploadID)
+		err := u.Delete(ctx, row.UploadId)
 		switch {
 		case err == nil:
 			removed++
 		case errors.Is(err, ErrBuildNotFound):
 		default:
-			errs = append(errs, fmt.Errorf("%s: %w", row.UploadID, err))
+			errs = append(errs, fmt.Errorf("%s: %w", row.UploadId, err))
 		}
 	}
 	return removed, errors.Join(errs...)
 }
 
-func (u *Usecase) allocateSlug(ctx context.Context, requested, name, bundleID, platform string, excludeID int64) (string, error) {
+func (u *Usecase) allocateSlug(ctx context.Context, requested, name, bundleID string, platform databasev1.Platform, excludeID int64) (string, error) {
 	req := strings.TrimSpace(strings.ToLower(requested))
 	if req != "" {
-		if !schema.ValidSlug(req) {
+		if !slugPattern.MatchString(req) {
 			return "", ErrInvalidParameter
 		}
 		q := u.db.Project.Query().Where(project.SlugEQ(req))
 		if excludeID != 0 {
-			q = q.Where(project.IDNEQ(excludeID))
+			q = q.Where(project.IdNEQ(excludeID))
 		}
 		taken, err := q.Exist(ctx)
 		if err != nil {
@@ -463,15 +475,16 @@ func (u *Usecase) allocateSlug(ctx context.Context, requested, name, bundleID, p
 		return req, nil
 	}
 
-	base := slugify(name, bundleID, platform)
-	candidates := []string{base, trimSlug(base+"-"+platform, 64)}
+	suffix := enums.Platform.String(platform)
+	base := slugify(name, bundleID, suffix)
+	candidates := []string{base, trimSlug(base+"-"+suffix, 64)}
 	for i := 2; i <= 20; i++ {
 		candidates = append(candidates, trimSlug(base+"-"+strconv.Itoa(i), 64))
 	}
 	for _, candidate := range candidates {
 		q := u.db.Project.Query().Where(project.SlugEQ(candidate))
 		if excludeID != 0 {
-			q = q.Where(project.IDNEQ(excludeID))
+			q = q.Where(project.IdNEQ(excludeID))
 		}
 		taken, err := q.Exist(ctx)
 		if err != nil {
@@ -481,9 +494,9 @@ func (u *Usecase) allocateSlug(ctx context.Context, requested, name, bundleID, p
 			return candidate, nil
 		}
 	}
-	var suffix [3]byte
-	_, _ = rand.Read(suffix[:])
-	return trimSlug(base+"-"+hex.EncodeToString(suffix[:]), 64), nil
+	var random [3]byte
+	_, _ = rand.Read(random[:])
+	return trimSlug(base+"-"+hex.EncodeToString(random[:]), 64), nil
 }
 
 func slugify(name, bundleID, platform string) string {

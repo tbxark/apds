@@ -19,7 +19,8 @@ import (
 	"time"
 
 	"github.com/go-sphere/sphere/log"
-	"github.com/tbxark/apds/internal/pkg/database/ent"
+	databasev1 "github.com/tbxark/apds/api/database/v1"
+	"github.com/tbxark/apds/internal/pkg/database/db/enums"
 )
 
 const webhookTimeout = 10 * time.Second
@@ -125,13 +126,13 @@ func retryableWebhook(res WebhookResult, err error) bool {
 	return code == 0 || code == http.StatusRequestTimeout || code == http.StatusTooManyRequests || code >= 500
 }
 
-func (u *Usecase) dispatchBuildWebhook(p *ent.Project, row *ent.Build, uploadSource string) {
-	if p == nil || strings.TrimSpace(p.WebhookURL) == "" {
+func (u *Usecase) dispatchBuildWebhook(p *databasev1.Project, row *databasev1.Build, uploadSource string) {
+	if p == nil || strings.TrimSpace(p.WebhookUrl) == "" {
 		return
 	}
-	targetURL := p.WebhookURL
+	targetURL := p.WebhookUrl
 	secret := p.WebhookSecret
-	format := string(p.WebhookFormat)
+	format := enums.WebhookFormat.String(p.WebhookFormat)
 	payload := u.buildWebhookPayload("build.published", p, row, uploadSource)
 	go func() {
 		for attempt := 0; ; attempt++ {
@@ -140,8 +141,8 @@ func (u *Usecase) dispatchBuildWebhook(p *ent.Project, row *ent.Build, uploadSou
 			cancel()
 			if err == nil {
 				log.Info("webhook delivered",
-					log.Int64("project_id", p.ID),
-					log.String("upload_id", row.UploadID),
+					log.Int64("project_id", p.Id),
+					log.String("upload_id", row.UploadId),
 					log.Int("attempt", attempt+1),
 					log.Int("status_code", int(res.StatusCode)),
 					log.Int64("duration_ms", res.DurationMs),
@@ -150,8 +151,8 @@ func (u *Usecase) dispatchBuildWebhook(p *ent.Project, row *ent.Build, uploadSou
 			}
 			if attempt >= len(webhookRetryDelays) || !retryableWebhook(res, err) {
 				log.Warn("webhook delivery failed",
-					log.Int64("project_id", p.ID),
-					log.String("upload_id", row.UploadID),
+					log.Int64("project_id", p.Id),
+					log.String("upload_id", row.UploadId),
 					log.Int("attempts", attempt+1),
 					log.Err(err),
 				)
@@ -169,7 +170,7 @@ func (u *Usecase) TestProjectWebhook(ctx context.Context, projectID int64, overr
 	}
 	targetURL := strings.TrimSpace(overrideURL)
 	if targetURL == "" {
-		targetURL = strings.TrimSpace(p.WebhookURL)
+		targetURL = strings.TrimSpace(p.WebhookUrl)
 	}
 	if targetURL == "" {
 		return WebhookResult{}, ErrInvalidParameter
@@ -183,7 +184,7 @@ func (u *Usecase) TestProjectWebhook(ctx context.Context, projectID int64, overr
 	}
 	format := overrideFormat
 	if format == "" {
-		format = string(p.WebhookFormat)
+		format = enums.WebhookFormat.String(p.WebhookFormat)
 	}
 	if !validWebhookFormat(format) {
 		return WebhookResult{}, ErrInvalidParameter
@@ -196,25 +197,25 @@ func (u *Usecase) TestProjectWebhook(ctx context.Context, projectID int64, overr
 	return res, nil
 }
 
-func (u *Usecase) buildWebhookPayload(event string, p *ent.Project, row *ent.Build, uploadSource string) WebhookPayload {
+func (u *Usecase) buildWebhookPayload(event string, p *databasev1.Project, row *databasev1.Build, uploadSource string) WebhookPayload {
 	slug := p.Slug
 	payload := WebhookPayload{
 		Event:     event,
 		Timestamp: time.Now().UTC().Format(time.RFC3339),
 		Project: WebhookProject{
-			ID:         strconv.FormatInt(p.ID, 10),
+			ID:         strconv.FormatInt(p.Id, 10),
 			Name:       p.Name,
 			Slug:       slug,
-			Platform:   string(p.Platform),
-			BundleID:   p.BundleID,
+			Platform:   enums.Platform.String(p.Platform),
+			BundleID:   p.BundleId,
 			ProjectURL: u.ProjectURL(slug),
 		},
 	}
 	if row != nil {
 		wb := &WebhookBuild{
-			UploadID:      row.UploadID,
+			UploadID:      row.UploadId,
 			AppTitle:      row.AppTitle,
-			BundleID:      row.BundleID,
+			BundleID:      row.BundleId,
 			BundleVersion: row.BundleVersion,
 			BuildNumber:   row.BuildNumber,
 			ReleaseNotes:  row.ReleaseNotes,

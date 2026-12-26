@@ -11,18 +11,18 @@ import (
 	"sync"
 	"time"
 
-	"entgo.io/ent/dialect"
-	entsql "entgo.io/ent/dialect/sql"
+	"github.com/go-sphere/protent/ent/dialect"
+	entsql "github.com/go-sphere/protent/ent/dialect/sql"
 	"github.com/go-sphere/sphere/infra/sqlite"
 	"github.com/tbxark/apds/internal/config"
-	"github.com/tbxark/apds/internal/pkg/database/ent"
-	"github.com/tbxark/apds/internal/pkg/database/ent/systemkv"
-	"github.com/tbxark/apds/internal/pkg/database/schema"
+	"github.com/tbxark/apds/internal/pkg/database/db"
+	"github.com/tbxark/apds/internal/pkg/database/db/systemkv"
+	"github.com/tbxark/apds/internal/pkg/database/id"
 )
 
-// Handle owns the ent client and its underlying SQL connection.
+// Handle owns the database client and its underlying SQL connection.
 type Handle struct {
-	Client *ent.Client
+	Client *db.Client
 	db     *sql.DB
 }
 
@@ -31,7 +31,7 @@ type Handle struct {
 // The database records the version of the newest server that migrated it, and
 // a server refuses a database newer than itself, which is what an older binary
 // finds after a rollback that kept the upgraded database.
-const SchemaVersion = 2
+const SchemaVersion = 3
 
 const schemaVersionKey = "schema_version"
 
@@ -67,7 +67,7 @@ func migrateSchema(ctx context.Context, handle *Handle, auto bool) error {
 	if !auto {
 		return nil
 	}
-	if err := handle.Client.Schema.Create(ctx); err != nil {
+	if err := handle.Client.Migrate(ctx); err != nil {
 		return fmt.Errorf("migrate: %w", err)
 	}
 	if stored == SchemaVersion {
@@ -120,16 +120,16 @@ func openSQLite(conf config.DatabaseConfig, mode string) (*Handle, error) {
 		"_pragma": {"journal_mode(WAL)", "busy_timeout(5000)"},
 	}
 	dsn := url.URL{Scheme: "file", Path: filepath.ToSlash(path), RawQuery: options.Encode()}
-	db, err := sql.Open("apds-sqlite", dsn.String())
+	pool, err := sql.Open("apds-sqlite", dsn.String())
 	if err != nil {
 		return nil, err
 	}
 	// One connection serializes all access, which suits SQLite's single writer.
 	// Rule: inside a transaction use only the tx client. A query on the plain
 	// client waits for the connection the transaction holds and hangs forever.
-	db.SetMaxOpenConns(1)
-	db.SetMaxIdleConns(1)
-	client := ent.NewClient(ent.Driver(entsql.OpenDB(dialect.SQLite, db)))
-	schema.SetWorkerID(uint16(conf.WorkerID))
-	return &Handle{Client: client, db: db}, nil
+	pool.SetMaxOpenConns(1)
+	pool.SetMaxIdleConns(1)
+	client := db.NewClient(entsql.OpenDB(dialect.SQLite, pool))
+	id.SetWorkerID(uint16(conf.WorkerID))
+	return &Handle{Client: client, db: pool}, nil
 }

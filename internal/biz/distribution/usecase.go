@@ -16,21 +16,24 @@ import (
 	"unicode"
 	"unicode/utf8"
 
+	"github.com/go-sphere/protent"
 	"github.com/go-sphere/sphere/cache/memory"
 	"github.com/go-sphere/sphere/log"
 	"github.com/go-sphere/sphere/storage"
 	"github.com/go-sphere/sphere/storage/fileserver"
 	"github.com/go-sphere/sphere/storage/storageerr"
 	"github.com/google/uuid"
+	databasev1 "github.com/tbxark/apds/api/database/v1"
 	"github.com/tbxark/apds/internal/config"
 	"github.com/tbxark/apds/internal/pkg/apppackage"
 	"github.com/tbxark/apds/internal/pkg/database"
-	"github.com/tbxark/apds/internal/pkg/database/ent"
-	"github.com/tbxark/apds/internal/pkg/database/ent/adminsession"
-	"github.com/tbxark/apds/internal/pkg/database/ent/build"
-	"github.com/tbxark/apds/internal/pkg/database/ent/project"
-	"github.com/tbxark/apds/internal/pkg/database/ent/systemkv"
-	"github.com/tbxark/apds/internal/pkg/database/ent/token"
+	"github.com/tbxark/apds/internal/pkg/database/db"
+	"github.com/tbxark/apds/internal/pkg/database/db/adminsession"
+	"github.com/tbxark/apds/internal/pkg/database/db/build"
+	"github.com/tbxark/apds/internal/pkg/database/db/enums"
+	"github.com/tbxark/apds/internal/pkg/database/db/project"
+	"github.com/tbxark/apds/internal/pkg/database/db/systemkv"
+	"github.com/tbxark/apds/internal/pkg/database/db/token"
 )
 
 const (
@@ -41,7 +44,7 @@ const (
 
 // Usecase owns build, project, token, and system workflows.
 type Usecase struct {
-	db         *ent.Client
+	db         *db.Client
 	store      *ArtifactStore
 	files      *fileserver.FileServer
 	conf       config.Distribution
@@ -88,8 +91,8 @@ type UploadGrant struct {
 }
 
 type RecentBuildItem struct {
-	Project *ent.Project
-	Build   *ent.Build
+	Project *databasev1.Project
+	Build   *databasev1.Build
 }
 
 type SystemOverview struct {
@@ -125,16 +128,16 @@ func (u *Usecase) CreateUpload(ctx context.Context, projectID int64, fileName st
 		return UploadGrant{}, err
 	}
 	ext := strings.ToLower(filepath.Ext(fileName))
-	var platform build.Platform
+	var platform databasev1.Platform
 	switch ext {
 	case ".ipa":
-		platform = build.PlatformIos
+		platform = databasev1.Platform_PLATFORM_IOS
 	case ".apk":
-		platform = build.PlatformAndroid
+		platform = databasev1.Platform_PLATFORM_ANDROID
 	default:
 		return UploadGrant{}, ErrInvalidFileType
 	}
-	if string(platform) != string(p.Platform) {
+	if platform != p.Platform {
 		return UploadGrant{}, ErrPlatformMismatch
 	}
 	uploadID := uuid.NewString()
@@ -154,15 +157,15 @@ func (u *Usecase) CreateUpload(ctx context.Context, projectID int64, fileName st
 	// Only persist the row after creating the grant. If the insert fails,
 	// the undisclosed grant expires in the in-memory cache.
 	if _, err := u.db.Build.Create().
-		SetUploadID(uploadID).
-		SetProjectID(p.ID).
-		SetUploadTokenID(actor.TokenID).
+		SetUploadId(uploadID).
+		SetProjectId(p.Id).
+		SetUploadTokenId(actor.TokenID).
 		SetPlatform(platform).
 		SetStorageKey(key).
 		Save(ctx); err != nil {
 		return UploadGrant{}, err
 	}
-	log.Info("upload authorized", log.String("upload_id", uploadID), log.String("platform", string(platform)))
+	log.Info("upload authorized", log.String("upload_id", uploadID), log.String("platform", enums.Platform.String(platform)))
 	return UploadGrant{
 		UploadID:     uploadID,
 		UploadURL:    auth.Authorization.Value,
@@ -183,15 +186,15 @@ func (u *Usecase) Finalize(ctx context.Context, uploadID string, opts FinalizeOp
 		return FinalizeResult{}, err
 	}
 	if proj == nil && saved != nil {
-		proj, _ = u.Project(ctx, saved.ProjectID)
+		proj, _ = u.Project(ctx, saved.ProjectId)
 	}
 
 	if justReady && proj != nil {
 		if proj.MaxBuilds > 0 {
-			u.EnforceProjectRetention(ctx, proj.ID, proj.MaxBuilds)
+			u.EnforceProjectRetention(ctx, proj.Id, int(proj.MaxBuilds))
 		}
-		if proj.WebhookURL != "" {
-			names, _ := u.ResolveTokenNames(ctx, []int64{saved.UploadTokenID})
+		if proj.WebhookUrl != "" {
+			names, _ := u.ResolveTokenNames(ctx, []int64{saved.UploadTokenId})
 			u.dispatchBuildWebhook(proj, saved, UploadSource(saved, names))
 		}
 	}
@@ -204,7 +207,7 @@ func (u *Usecase) Finalize(ctx context.Context, uploadID string, opts FinalizeOp
 
 // finalizeUnderLock holds the upload's lock for the whole finalize step, so a
 // panic while parsing cannot leave it held and wedge later requests.
-func (u *Usecase) finalizeUnderLock(ctx context.Context, uploadID, notes string, opts FinalizeOptions) (saved *ent.Build, proj *ent.Project, justReady, projectCreated bool, err error) {
+func (u *Usecase) finalizeUnderLock(ctx context.Context, uploadID, notes string, opts FinalizeOptions) (saved *databasev1.Build, proj *databasev1.Project, justReady, projectCreated bool, err error) {
 	defer u.store.lock(uploadID)()
 	saved, proj, justReady, err = u.finalizeLocked(ctx, uploadID, notes)
 	if !errors.Is(err, ErrBuildNotFound) {
@@ -218,20 +221,20 @@ func (u *Usecase) finalizeUnderLock(ctx context.Context, uploadID, notes string,
 	return saved, proj, err == nil, projectCreated, err
 }
 
-func (u *Usecase) finalizeLocked(ctx context.Context, uploadID, notes string) (*ent.Build, *ent.Project, bool, error) {
+func (u *Usecase) finalizeLocked(ctx context.Context, uploadID, notes string) (*databasev1.Build, *databasev1.Project, bool, error) {
 	row, err := u.byUploadID(ctx, uploadID)
 	if err != nil {
 		return nil, nil, false, err
 	}
 	actor := RequestUploadActor(ctx)
 	if actor.Admin {
-		if row.UploadTokenID != 0 {
+		if row.UploadTokenId != 0 {
 			return nil, nil, false, ErrForbidden
 		}
-	} else if actor.TokenID == 0 || actor.TokenID != row.UploadTokenID || actor.ProjectID != row.ProjectID {
+	} else if actor.TokenID == 0 || actor.TokenID != row.UploadTokenId || actor.ProjectID != row.ProjectId {
 		return nil, nil, false, ErrForbidden
 	}
-	if row.Status == build.StatusReady {
+	if row.Status == databasev1.BuildStatus_BUILD_STATUS_READY {
 		return row, nil, false, nil
 	}
 	file, err := u.store.Client.DownloadFile(ctx, row.StorageKey)
@@ -251,7 +254,7 @@ func (u *Usecase) finalizeLocked(ctx context.Context, uploadID, notes string) (*
 	}()
 	// discard removes an upload that can never be published, as the staged
 	// path does, so it does not hold a pending slot until the sweep.
-	discard := func(cause error) (*ent.Build, *ent.Project, bool, error) {
+	discard := func(cause error) (*databasev1.Build, *databasev1.Project, bool, error) {
 		_ = file.Reader.Close()
 		file.Reader = nil
 		if err := u.deleteBuild(ctx, row); err != nil {
@@ -271,42 +274,42 @@ func (u *Usecase) finalizeLocked(ctx context.Context, uploadID, notes string) (*
 		if ctx.Err() != nil {
 			return nil, nil, false, ctx.Err()
 		}
-		log.Warn("package parse failed", log.String("upload_id", uploadID), log.String("platform", string(row.Platform)), log.Err(err))
+		log.Warn("package parse failed", log.String("upload_id", uploadID), log.String("platform", enums.Platform.String(row.Platform)), log.Err(err))
 		return discard(fmt.Errorf("%w: %v", ErrInvalidPackage, err))
 	}
-	p, err := u.Project(ctx, row.ProjectID)
+	p, err := u.Project(ctx, row.ProjectId)
 	if err != nil {
 		return nil, nil, false, err
 	}
-	if parsed.BundleID != p.BundleID {
+	if parsed.BundleID != p.BundleId {
 		return discard(ErrIdentifierMismatch)
 	}
 	iconKey := ""
 	if len(parsed.IconPNG) > 0 {
-		candidate := "builds/" + row.UploadID + "/icon.png"
+		candidate := "builds/" + row.UploadId + "/icon.png"
 		if err := u.store.SaveIcon(ctx, candidate, parsed.IconPNG); err != nil {
 			log.Warn("icon save failed", log.String("upload_id", uploadID), log.Err(err))
 		} else {
 			iconKey = candidate
 		}
 	}
-	update := u.db.Build.UpdateOneID(row.ID)
-	if row.UploadTokenID != 0 {
-		update.Where(build.HasProjectWith(project.HasTokensWith(token.IDEQ(row.UploadTokenID), token.RevokedAtEQ(0))))
+	update := u.db.Build.UpdateOneID(row.Id)
+	if row.UploadTokenId != 0 {
+		update.Where(build.HasProjectIdWith(project.HasTokenByProjectIdWith(token.IdEQ(row.UploadTokenId), token.RevokedAtEQ(0))))
 	}
 	saved, err := update.
-		SetStatus(build.StatusReady).
+		SetStatus(databasev1.BuildStatus_BUILD_STATUS_READY).
 		SetAppTitle(parsed.AppTitle).
-		SetBundleID(parsed.BundleID).
+		SetBundleId(parsed.BundleID).
 		SetBundleVersion(parsed.BundleVersion).
 		SetBuildNumber(parsed.BuildNumber).
 		SetReleaseNotes(notes).
 		SetIconKey(iconKey).
-		SetProvision(parsed.Provision).
+		SetProvision(provisionRow(parsed.Provision)).
 		SetFileSize(file.Size).
 		SetReadyAt(time.Now().Unix()).
 		Save(ctx)
-	if ent.IsNotFound(err) {
+	if protent.IsNotFound(err) {
 		return nil, nil, false, ErrForbidden
 	}
 	if err != nil {
@@ -322,7 +325,7 @@ func (u *Usecase) finalizeLocked(ctx context.Context, uploadID, notes string) (*
 	return saved, p, true, nil
 }
 
-func (u *Usecase) UpdateBuild(ctx context.Context, uploadID, releaseNotes string) (*ent.Build, error) {
+func (u *Usecase) UpdateBuild(ctx context.Context, uploadID, releaseNotes string) (*databasev1.Build, error) {
 	notes, err := sanitizeReleaseNotes(releaseNotes)
 	if err != nil {
 		return nil, err
@@ -331,8 +334,8 @@ func (u *Usecase) UpdateBuild(ctx context.Context, uploadID, releaseNotes string
 	if err != nil {
 		return nil, err
 	}
-	saved, err := u.db.Build.UpdateOneID(row.ID).SetReleaseNotes(notes).Save(ctx)
-	if ent.IsValidationError(err) {
+	saved, err := u.db.Build.UpdateOneID(row.Id).SetReleaseNotes(notes).Save(ctx)
+	if protent.IsValidationError(err) {
 		return nil, ErrInvalidParameter
 	}
 	if err != nil {
@@ -356,7 +359,7 @@ func (u *Usecase) BatchDelete(ctx context.Context, uploadIDs []string) ([]string
 	return deleted, errors.Join(errs...)
 }
 
-func (u *Usecase) parsePackage(ctx context.Context, reader io.ReaderAt, size int64, platform build.Platform) (apppackage.Info, error) {
+func (u *Usecase) parsePackage(ctx context.Context, reader io.ReaderAt, size int64, platform databasev1.Platform) (apppackage.Info, error) {
 	select {
 	case <-ctx.Done():
 		return apppackage.Info{}, ctx.Err()
@@ -366,32 +369,33 @@ func (u *Usecase) parsePackage(ctx context.Context, reader io.ReaderAt, size int
 	if err := ctx.Err(); err != nil {
 		return apppackage.Info{}, err
 	}
-	return apppackage.ParseReader(reader, size, string(platform))
+	return apppackage.ParseReader(reader, size, enums.Platform.String(platform))
 }
 
-func (u *Usecase) Get(ctx context.Context, uploadID string) (*ent.Build, error) {
+func (u *Usecase) Get(ctx context.Context, uploadID string) (*databasev1.Build, error) {
 	return u.byUploadID(ctx, uploadID)
 }
 
-// Provision returns the provisioning profile stored with a ready build.
+// Provision returns the provisioning profile stored with a ready build. Its type
+// is empty, or the profile nil, when the package has none.
 // It exposes device UDIDs, so it is restricted to administrators.
-func (u *Usecase) Provision(ctx context.Context, uploadID string) (apppackage.Provision, error) {
+func (u *Usecase) Provision(ctx context.Context, uploadID string) (*databasev1.Provision, error) {
 	if !RequestUploadActor(ctx).Admin {
-		return apppackage.Provision{}, ErrForbidden
+		return nil, ErrForbidden
 	}
-	row, err := u.byUploadID(ctx, uploadID)
-	if err != nil {
-		return apppackage.Provision{}, err
-	}
-	return row.Provision, nil
-}
-
-func (u *Usecase) GetInstallable(ctx context.Context, uploadID string) (*ent.Build, error) {
 	row, err := u.byUploadID(ctx, uploadID)
 	if err != nil {
 		return nil, err
 	}
-	if row.Status != build.StatusReady {
+	return row.Provision, nil
+}
+
+func (u *Usecase) GetInstallable(ctx context.Context, uploadID string) (*databasev1.Build, error) {
+	row, err := u.byUploadID(ctx, uploadID)
+	if err != nil {
+		return nil, err
+	}
+	if row.Status != databasev1.BuildStatus_BUILD_STATUS_READY {
 		return nil, ErrBuildNotFound
 	}
 	exists, err := u.store.IsFileExists(ctx, row.StorageKey)
@@ -405,25 +409,24 @@ func (u *Usecase) GetInstallable(ctx context.Context, uploadID string) (*ent.Bui
 }
 
 // GetDownloadable resolves the canonical storage key to a published build and its access policy.
-func (u *Usecase) GetDownloadable(ctx context.Context, key string) (*ent.Build, *ent.Project, error) {
-	row, err := u.db.Build.Query().Where(build.StorageKeyEQ(key), build.StatusEQ(build.StatusReady)).
-		WithProject().Only(ctx)
-	if ent.IsNotFound(err) {
+func (u *Usecase) GetDownloadable(ctx context.Context, key string) (*databasev1.Build, *databasev1.Project, error) {
+	row, err := u.db.Build.Query().Where(build.StorageKeyEQ(key), build.StatusEQ(databasev1.BuildStatus_BUILD_STATUS_READY)).
+		Only(ctx)
+	if protent.IsNotFound(err) {
 		return nil, nil, ErrBuildNotFound
 	}
 	if err != nil {
 		return nil, nil, err
 	}
-	p, err := row.Edges.ProjectOrErr()
+	p, err := u.Project(ctx, row.ProjectId)
 	return row, p, err
 }
 
-func (u *Usecase) GetIcon(ctx context.Context, uploadID string) (*ent.Build, *ent.Project, storage.DownloadResult, error) {
+func (u *Usecase) GetIcon(ctx context.Context, uploadID string) (*databasev1.Build, *databasev1.Project, storage.DownloadResult, error) {
 	row, err := u.db.Build.Query().
-		Where(build.UploadIDEQ(uploadID), build.StatusEQ(build.StatusReady)).
-		WithProject().
+		Where(build.UploadIdEQ(uploadID), build.StatusEQ(databasev1.BuildStatus_BUILD_STATUS_READY)).
 		Only(ctx)
-	if ent.IsNotFound(err) {
+	if protent.IsNotFound(err) {
 		return nil, nil, storage.DownloadResult{}, ErrBuildNotFound
 	}
 	if err != nil {
@@ -432,7 +435,7 @@ func (u *Usecase) GetIcon(ctx context.Context, uploadID string) (*ent.Build, *en
 	if row.IconKey == "" {
 		return nil, nil, storage.DownloadResult{}, ErrBuildNotFound
 	}
-	p, err := row.Edges.ProjectOrErr()
+	p, err := u.Project(ctx, row.ProjectId)
 	if err != nil {
 		return nil, nil, storage.DownloadResult{}, err
 	}
@@ -464,79 +467,79 @@ func (u *Usecase) Delete(ctx context.Context, uploadID string) error {
 	return u.deleteBuild(ctx, row)
 }
 
-func (u *Usecase) deleteBuild(ctx context.Context, row *ent.Build) error {
+func (u *Usecase) deleteBuild(ctx context.Context, row *databasev1.Build) error {
 	if err := u.store.DeleteFile(ctx, row.StorageKey); err != nil {
 		return err
 	}
 	if row.IconKey != "" {
 		if err := u.store.DeleteIcon(ctx, row.IconKey); err != nil && !errors.Is(err, storageerr.ErrNotFound) {
-			log.Warn("icon delete failed", log.String("upload_id", row.UploadID), log.Err(err))
+			log.Warn("icon delete failed", log.String("upload_id", row.UploadId), log.Err(err))
 		}
 	}
 	// Once the file is gone, finish deleting its row even if the caller left.
 	cleanup, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
 	defer cancel()
 	if err := u.deleteBuildRow(cleanup, row); err != nil {
-		log.Error("build row delete failed after artifact removal", log.String("upload_id", row.UploadID), log.Err(err))
+		log.Error("build row delete failed after artifact removal", log.String("upload_id", row.UploadId), log.Err(err))
 		return err
 	}
-	log.Info("build deleted", log.String("upload_id", row.UploadID))
+	log.Info("build deleted", log.String("upload_id", row.UploadId))
 	return nil
 }
 
 // deleteBuildRow removes the row and folds its download count into the project,
 // so deleting old builds does not lower the project's download total.
-func (u *Usecase) deleteBuildRow(ctx context.Context, row *ent.Build) error {
-	tx, err := u.db.Tx(ctx)
+func (u *Usecase) deleteBuildRow(ctx context.Context, row *databasev1.Build) error {
+	tx, err := u.db.BeginTx(ctx, nil)
 	if err != nil {
 		return err
 	}
 	defer func() { _ = tx.Rollback() }()
 	// Read the live count: downloads may have landed after row was loaded.
-	current, err := tx.Build.Get(ctx, row.ID)
+	current, err := tx.Build.Get(ctx, row.Id)
 	if err != nil {
 		return err
 	}
 	if current.DownloadCount > 0 {
-		if err := tx.Project.UpdateOneID(current.ProjectID).AddRetiredDownloads(current.DownloadCount).Exec(ctx); err != nil {
+		if err := tx.Project.UpdateOneID(current.ProjectId).AddRetiredDownloads(current.DownloadCount).Exec(ctx); err != nil {
 			return err
 		}
 	}
-	if err := tx.Build.DeleteOneID(row.ID).Exec(ctx); err != nil {
+	if err := tx.Build.DeleteOneID(row.Id).Exec(ctx); err != nil {
 		return err
 	}
 	return tx.Commit()
 }
 
-func (u *Usecase) InstallURL(row *ent.Build) string {
+func (u *Usecase) InstallURL(row *databasev1.Build) string {
 	return u.InstallURLAt(u.conf.PublicBaseURL, row)
 }
 
 // InstallURLAt is InstallURL on the given origin; see config.Distribution.BaseURLFor.
-func (u *Usecase) InstallURLAt(base string, row *ent.Build) string {
-	if row == nil || row.Status != build.StatusReady {
+func (u *Usecase) InstallURLAt(base string, row *databasev1.Build) string {
+	if row == nil || row.Status != databasev1.BuildStatus_BUILD_STATUS_READY {
 		return ""
 	}
-	return strings.TrimRight(base, "/") + "/get/" + row.UploadID
+	return strings.TrimRight(base, "/") + "/get/" + row.UploadId
 }
 
-func (u *Usecase) IconURL(row *ent.Build) string {
-	if row == nil || row.Status != build.StatusReady || row.IconKey == "" {
+func (u *Usecase) IconURL(row *databasev1.Build) string {
+	if row == nil || row.Status != databasev1.BuildStatus_BUILD_STATUS_READY || row.IconKey == "" {
 		return ""
 	}
-	return "/icons/" + row.UploadID
+	return "/icons/" + row.UploadId
 }
 
-func (u *Usecase) FullIconURL(row *ent.Build) string {
+func (u *Usecase) FullIconURL(row *databasev1.Build) string {
 	return u.FullIconURLAt(u.conf.PublicBaseURL, row)
 }
 
 // FullIconURLAt is FullIconURL on the given origin.
-func (u *Usecase) FullIconURLAt(base string, row *ent.Build) string {
-	if row == nil || row.Status != build.StatusReady || row.IconKey == "" {
+func (u *Usecase) FullIconURLAt(base string, row *databasev1.Build) string {
+	if row == nil || row.Status != databasev1.BuildStatus_BUILD_STATUS_READY || row.IconKey == "" {
 		return ""
 	}
-	return strings.TrimRight(base, "/") + "/icons/" + row.UploadID
+	return strings.TrimRight(base, "/") + "/icons/" + row.UploadId
 }
 
 func (u *Usecase) ResolveTokenNames(ctx context.Context, tokenIDs []int64) (map[int64]string, error) {
@@ -556,21 +559,21 @@ func (u *Usecase) ResolveTokenNames(ctx context.Context, tokenIDs []int64) (map[
 	if len(uniq) == 0 {
 		return names, nil
 	}
-	rows, err := u.db.Token.Query().Where(token.IDIn(uniq...)).Select(token.FieldID, token.FieldName).All(ctx)
+	rows, err := u.db.Token.Query().Where(token.IdIn(uniq...)).Select(token.FieldId, token.FieldName).All(ctx)
 	if err != nil {
 		return names, err
 	}
 	for _, row := range rows {
-		names[row.ID] = row.Name
+		names[row.Id] = row.Name
 	}
 	return names, nil
 }
 
-func UploadSource(row *ent.Build, tokenNames map[int64]string) string {
-	if row == nil || row.UploadTokenID == 0 {
+func UploadSource(row *databasev1.Build, tokenNames map[int64]string) string {
+	if row == nil || row.UploadTokenId == 0 {
 		return "admin"
 	}
-	if name, ok := tokenNames[row.UploadTokenID]; ok && name != "" {
+	if name, ok := tokenNames[row.UploadTokenId]; ok && name != "" {
 		return name
 	}
 	return "token"
@@ -586,21 +589,21 @@ func (u *Usecase) GetOverview(ctx context.Context) (SystemOverview, error) {
 	out.Disk, out.HasDisk = u.StorageDisk()
 
 	var byStatus []struct {
-		Status    build.Status `json:"status"`
-		Count     int64        `json:"n"`
-		Size      int64        `json:"size"`
-		Downloads int64        `json:"downloads"`
+		Status    string `json:"status"`
+		Count     int64  `json:"n"`
+		Size      int64  `json:"size"`
+		Downloads int64  `json:"downloads"`
 	}
 	if err := u.db.Build.Query().GroupBy(build.FieldStatus).Aggregate(
-		ent.As(ent.Count(), "n"),
-		ent.As(ent.Sum(build.FieldFileSize), "size"),
-		ent.As(ent.Sum(build.FieldDownloadCount), "downloads"),
+		protent.As(protent.Count(), "n"),
+		protent.As(protent.Sum(build.FieldFileSize), "size"),
+		protent.As(protent.Sum(build.FieldDownloadCount), "downloads"),
 	).Scan(ctx, &byStatus); err != nil {
 		return out, err
 	}
 	for _, row := range byStatus {
 		out.BuildCount += row.Count
-		if row.Status == build.StatusReady {
+		if row.Status == enums.BuildStatus.String(databasev1.BuildStatus_BUILD_STATUS_READY) {
 			out.ReadyBuildCount += row.Count
 			out.TotalFileSize += row.Size
 			out.TotalDownloads += row.Downloads
@@ -609,15 +612,11 @@ func (u *Usecase) GetOverview(ctx context.Context) (SystemOverview, error) {
 		}
 	}
 	// Downloads of deleted builds are kept on their project.
-	var retired []struct {
-		Sum int64 `json:"sum"`
-	}
-	if err := u.db.Project.Query().Aggregate(ent.As(ent.Sum(project.FieldRetiredDownloads), "sum")).Scan(ctx, &retired); err != nil {
+	retired, err := u.db.Project.Query().Aggregate(protent.Sum(project.FieldRetiredDownloads)).Int(ctx)
+	if err != nil {
 		return out, err
 	}
-	for _, row := range retired {
-		out.TotalDownloads += row.Sum
-	}
+	out.TotalDownloads += int64(retired)
 	// Staged uploads are pending uploads that have no build row yet.
 	stagedCount, err := u.db.StagedUpload.Query().Count(ctx)
 	if err != nil {
@@ -626,23 +625,24 @@ func (u *Usecase) GetOverview(ctx context.Context) (SystemOverview, error) {
 	out.PendingBuildCount += int64(stagedCount)
 
 	recentRows, err := u.db.Build.Query().
-		Where(build.StatusEQ(build.StatusReady)).
-		WithProject().
+		Where(build.StatusEQ(databasev1.BuildStatus_BUILD_STATUS_READY)).
 		Order(newestReadyFirst...).
 		Limit(8).
 		All(ctx)
 	if err != nil {
 		return out, err
 	}
+	projects, err := u.db.Build.LoadProjectId(ctx, recentRows...)
+	if err != nil {
+		return out, err
+	}
 	out.RecentBuilds = make([]RecentBuildItem, 0, len(recentRows))
 	for _, row := range recentRows {
-		if row.Edges.Project == nil {
-			continue
+		p := projects[row.ProjectId]
+		if p == nil {
+			continue // deleted since the builds were read
 		}
-		out.RecentBuilds = append(out.RecentBuilds, RecentBuildItem{
-			Project: row.Edges.Project,
-			Build:   row,
-		})
+		out.RecentBuilds = append(out.RecentBuilds, RecentBuildItem{Project: p, Build: row})
 	}
 	return out, nil
 }
@@ -656,7 +656,7 @@ func (u *Usecase) LoadOrCreateSigningKey(ctx context.Context) ([32]byte, error) 
 			copy(key[:], raw)
 			return key, nil
 		}
-	} else if !ent.IsNotFound(err) {
+	} else if !protent.IsNotFound(err) {
 		return key, err
 	}
 	if _, err := rand.Read(key[:]); err != nil {
@@ -665,7 +665,7 @@ func (u *Usecase) LoadOrCreateSigningKey(ctx context.Context) ([32]byte, error) 
 	encoded := hex.EncodeToString(key[:])
 	if _, err := u.db.SystemKV.Create().SetKey(signingKeyKVName).SetValue(encoded).Save(ctx); err != nil {
 		// Handle concurrent creation gracefully by re-reading.
-		if ent.IsConstraintError(err) {
+		if protent.IsConstraintError(err) {
 			row, readErr := u.db.SystemKV.Query().Where(systemkv.KeyEQ(signingKeyKVName)).Only(ctx)
 			if readErr == nil {
 				raw, decodeErr := hex.DecodeString(row.Value)
@@ -696,14 +696,14 @@ func (u *Usecase) ValidateAdminSession(ctx context.Context, sessionToken string,
 	row, err := u.db.AdminSession.Query().
 		Where(adminsession.SessionHashEQ(hashSessionToken(sessionToken))).
 		Only(ctx)
-	if ent.IsNotFound(err) {
+	if protent.IsNotFound(err) {
 		return false, nil
 	}
 	if err != nil {
 		return false, err
 	}
 	if !accepted(row.AdminHash) || time.Now().Unix() >= row.ExpiresAt {
-		_ = u.db.AdminSession.DeleteOneID(row.ID).Exec(ctx)
+		_ = u.db.AdminSession.DeleteOneID(row.Id).Exec(ctx)
 		return false, nil
 	}
 	return true, nil
@@ -729,17 +729,40 @@ func sanitizeReleaseNotes(raw string) (string, error) {
 	if utf8.RuneCountInString(notes) > 4000 {
 		return "", ErrInvalidParameter
 	}
-	for _, r := range notes {
-		if unicode.IsControl(r) && r != '\n' && r != '\r' && r != '\t' {
-			return "", ErrInvalidParameter
-		}
+	if hasControl(notes, lineControls) {
+		return "", ErrInvalidParameter
 	}
 	return notes, nil
 }
 
-func (u *Usecase) byUploadID(ctx context.Context, uploadID string) (*ent.Build, error) {
-	row, err := u.db.Build.Query().Where(build.UploadIDEQ(uploadID)).Only(ctx)
-	if ent.IsNotFound(err) {
+// lineControls are the control characters that text of several lines may have.
+const lineControls = "\n\r\t"
+
+// hasControl reports whether s has a control character other than those of allowed.
+func hasControl(s, allowed string) bool {
+	return strings.ContainsFunc(s, func(r rune) bool {
+		return unicode.IsControl(r) && !strings.ContainsRune(allowed, r)
+	})
+}
+
+// provisionRow converts the profile of a package to the form it is stored in,
+// nil when the package has none.
+func provisionRow(p apppackage.Provision) *databasev1.Provision {
+	if !p.Present() {
+		return nil
+	}
+	return &databasev1.Provision{
+		Name:      p.Name,
+		Type:      p.Type,
+		TeamName:  p.TeamName,
+		ExpiresAt: p.ExpiresAt,
+		Devices:   p.Devices,
+	}
+}
+
+func (u *Usecase) byUploadID(ctx context.Context, uploadID string) (*databasev1.Build, error) {
+	row, err := u.db.Build.Query().Where(build.UploadIdEQ(uploadID)).Only(ctx)
+	if protent.IsNotFound(err) {
 		return nil, ErrBuildNotFound
 	}
 	if err != nil {

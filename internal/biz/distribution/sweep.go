@@ -4,11 +4,12 @@ import (
 	"context"
 	"time"
 
+	"github.com/go-sphere/protent"
 	"github.com/go-sphere/sphere/log"
-	"github.com/tbxark/apds/internal/pkg/database/ent"
-	"github.com/tbxark/apds/internal/pkg/database/ent/adminsession"
-	"github.com/tbxark/apds/internal/pkg/database/ent/build"
-	"github.com/tbxark/apds/internal/pkg/database/ent/stagedupload"
+	databasev1 "github.com/tbxark/apds/api/database/v1"
+	"github.com/tbxark/apds/internal/pkg/database/db/adminsession"
+	"github.com/tbxark/apds/internal/pkg/database/db/build"
+	"github.com/tbxark/apds/internal/pkg/database/db/stagedupload"
 )
 
 type SweepResult struct {
@@ -24,10 +25,10 @@ func (u *Usecase) Sweep(ctx context.Context) SweepResult {
 	var lastID int64
 	for ctx.Err() == nil {
 		rows, err := u.db.Build.Query().
-			Where(build.StatusEQ(build.StatusPending), build.CreatedAtLT(cutoff), build.IDGT(lastID)).
-			Order(build.ByID()).
+			Where(build.StatusEQ(databasev1.BuildStatus_BUILD_STATUS_PENDING), build.CreatedAtLT(cutoff), build.IdGT(lastID)).
+			Order(build.ById()).
 			Limit(100).
-			Select(build.FieldID, build.FieldUploadID).
+			Select(build.FieldId, build.FieldUploadId).
 			All(ctx)
 		if err != nil {
 			log.Error("pending sweep query failed", log.Err(err))
@@ -42,22 +43,22 @@ func (u *Usecase) Sweep(ctx context.Context) SweepResult {
 			}
 			removed, err := u.sweepBuild(ctx, row, cutoff)
 			if err != nil {
-				log.Warn("pending build cleanup failed", log.String("upload_id", row.UploadID), log.Err(err))
+				log.Warn("pending build cleanup failed", log.String("upload_id", row.UploadId), log.Err(err))
 				continue
 			}
 			if removed {
 				result.RemovedPendingBuilds++
 			}
 		}
-		lastID = rows[len(rows)-1].ID
+		lastID = rows[len(rows)-1].Id
 	}
 	var lastStagedID int64
 	for ctx.Err() == nil {
 		rows, err := u.db.StagedUpload.Query().
-			Where(stagedupload.CreatedAtLT(cutoff), stagedupload.IDGT(lastStagedID)).
-			Order(stagedupload.ByID()).
+			Where(stagedupload.CreatedAtLT(cutoff), stagedupload.IdGT(lastStagedID)).
+			Order(stagedupload.ById()).
 			Limit(100).
-			Select(stagedupload.FieldID, stagedupload.FieldUploadID).
+			Select(stagedupload.FieldId, stagedupload.FieldUploadId).
 			All(ctx)
 		if err != nil {
 			log.Error("staged upload sweep query failed", log.Err(err))
@@ -72,14 +73,14 @@ func (u *Usecase) Sweep(ctx context.Context) SweepResult {
 			}
 			removed, err := u.sweepStagedUpload(ctx, row, cutoff)
 			if err != nil {
-				log.Warn("staged upload cleanup failed", log.String("upload_id", row.UploadID), log.Err(err))
+				log.Warn("staged upload cleanup failed", log.String("upload_id", row.UploadId), log.Err(err))
 				continue
 			}
 			if removed {
 				result.RemovedPendingBuilds++
 			}
 		}
-		lastStagedID = rows[len(rows)-1].ID
+		lastStagedID = rows[len(rows)-1].Id
 	}
 	if ctx.Err() == nil {
 		deleted, err := u.db.AdminSession.Delete().
@@ -94,13 +95,13 @@ func (u *Usecase) Sweep(ctx context.Context) SweepResult {
 	return result
 }
 
-func (u *Usecase) sweepBuild(ctx context.Context, candidate *ent.Build, cutoff int64) (bool, error) {
-	defer u.store.lock(candidate.UploadID)()
+func (u *Usecase) sweepBuild(ctx context.Context, candidate *databasev1.Build, cutoff int64) (bool, error) {
+	defer u.store.lock(candidate.UploadId)()
 
 	row, err := u.db.Build.Query().
-		Where(build.IDEQ(candidate.ID), build.StatusEQ(build.StatusPending), build.CreatedAtLT(cutoff)).
+		Where(build.IdEQ(candidate.Id), build.StatusEQ(databasev1.BuildStatus_BUILD_STATUS_PENDING), build.CreatedAtLT(cutoff)).
 		Only(ctx)
-	if ent.IsNotFound(err) {
+	if protent.IsNotFound(err) {
 		return false, nil
 	}
 	if err != nil {
@@ -112,13 +113,13 @@ func (u *Usecase) sweepBuild(ctx context.Context, candidate *ent.Build, cutoff i
 	return true, nil
 }
 
-func (u *Usecase) sweepStagedUpload(ctx context.Context, candidate *ent.StagedUpload, cutoff int64) (bool, error) {
-	defer u.store.lock(candidate.UploadID)()
+func (u *Usecase) sweepStagedUpload(ctx context.Context, candidate *databasev1.StagedUpload, cutoff int64) (bool, error) {
+	defer u.store.lock(candidate.UploadId)()
 
 	row, err := u.db.StagedUpload.Query().
-		Where(stagedupload.IDEQ(candidate.ID), stagedupload.CreatedAtLT(cutoff)).
+		Where(stagedupload.IdEQ(candidate.Id), stagedupload.CreatedAtLT(cutoff)).
 		Only(ctx)
-	if ent.IsNotFound(err) {
+	if protent.IsNotFound(err) {
 		return false, nil
 	}
 	if err != nil {

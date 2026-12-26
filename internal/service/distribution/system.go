@@ -4,9 +4,9 @@ import (
 	"context"
 	"strconv"
 
+	databasev1 "github.com/tbxark/apds/api/database/v1"
 	distributionv1 "github.com/tbxark/apds/api/distribution/v1"
 	"github.com/tbxark/apds/internal/config"
-	"github.com/tbxark/apds/internal/pkg/database/ent"
 )
 
 var _ distributionv1.SystemServiceHTTPServer = (*Service)(nil)
@@ -20,7 +20,7 @@ func (s *Service) GetSystemOverview(ctx context.Context, _ *distributionv1.GetSy
 	if err != nil {
 		return nil, distributionv1.CommonError_COMMON_ERROR_STORAGE_FAILURE.Join(err)
 	}
-	builds := make([]*ent.Build, 0, len(overview.RecentBuilds))
+	builds := make([]*databasev1.Build, 0, len(overview.RecentBuilds))
 	for _, item := range overview.RecentBuilds {
 		builds = append(builds, item.Build)
 	}
@@ -29,7 +29,7 @@ func (s *Service) GetSystemOverview(ctx context.Context, _ *distributionv1.GetSy
 	for _, item := range overview.RecentBuilds {
 		view, installURL := s.toBuild(item.Build, tokenNames)
 		recent = append(recent, &distributionv1.RecentBuild{
-			ProjectId:   strconv.FormatInt(item.Project.ID, 10),
+			ProjectId:   strconv.FormatInt(item.Project.Id, 10),
 			ProjectName: item.Project.Name,
 			ProjectSlug: item.Project.Slug,
 			Build:       view,

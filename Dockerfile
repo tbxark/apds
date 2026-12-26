@@ -24,7 +24,7 @@ COPY . .
 COPY --from=web /web/dist ./web/dist
 # Not `make init`: that also writes config.json and re-records codegen.sha256,
 # neither of which belongs in an image build.
-RUN make gen/db gen/proto && make gen/wire && make build/${TARGETOS}/${TARGETARCH} WEB_DIST_PREBUILT=1 \
+RUN make gen/proto && make gen/wire && make build/${TARGETOS}/${TARGETARCH} WEB_DIST_PREBUILT=1 \
     && mkdir /data
 
 # Runs as the image's non-root user (uid 65532). Its data directory is created

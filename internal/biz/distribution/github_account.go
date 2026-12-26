@@ -5,8 +5,8 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/tbxark/apds/internal/pkg/database/ent"
-	"github.com/tbxark/apds/internal/pkg/database/ent/systemkv"
+	"github.com/go-sphere/protent"
+	"github.com/tbxark/apds/internal/pkg/database/db/systemkv"
 )
 
 const githubAccountKVPrefix = "github_account:"
@@ -22,9 +22,9 @@ func (u *Usecase) PinGitHubAccount(ctx context.Context, login string, accountID 
 	key := githubAccountKVPrefix + strings.ToLower(login)
 	want := strconv.FormatInt(accountID, 10)
 	row, err := u.db.SystemKV.Query().Where(systemkv.KeyEQ(key)).Only(ctx)
-	if ent.IsNotFound(err) {
+	if protent.IsNotFound(err) {
 		_, err = u.db.SystemKV.Create().SetKey(key).SetValue(want).Save(ctx)
-		if !ent.IsConstraintError(err) {
+		if !protent.IsConstraintError(err) {
 			return err
 		}
 		// Another sign-in pinned the login first; compare against it.

@@ -3,9 +3,9 @@ package distribution
 import (
 	"context"
 
+	"github.com/go-sphere/protent"
 	"github.com/tbxark/apds/internal/pkg/access"
-	"github.com/tbxark/apds/internal/pkg/database/ent"
-	"github.com/tbxark/apds/internal/pkg/database/ent/systemkv"
+	"github.com/tbxark/apds/internal/pkg/database/db/systemkv"
 )
 
 const firstRunAdminKVName = "first_run_admin_password_hash"
@@ -19,7 +19,7 @@ func (u *Usecase) LoadOrCreateFirstRunAdmin(ctx context.Context) (hash, password
 	if err == nil {
 		return row.Value, "", nil
 	}
-	if !ent.IsNotFound(err) {
+	if !protent.IsNotFound(err) {
 		return "", "", err
 	}
 	password = access.GeneratePassword()
@@ -27,7 +27,7 @@ func (u *Usecase) LoadOrCreateFirstRunAdmin(ctx context.Context) (hash, password
 		return "", "", err
 	}
 	if _, err = u.db.SystemKV.Create().SetKey(firstRunAdminKVName).SetValue(hash).Save(ctx); err != nil {
-		if !ent.IsConstraintError(err) {
+		if !protent.IsConstraintError(err) {
 			return "", "", err
 		}
 		// Another start created it first: use that one.

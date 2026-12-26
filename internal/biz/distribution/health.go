@@ -6,7 +6,7 @@ import (
 	"os"
 	"time"
 
-	"github.com/tbxark/apds/internal/pkg/database/ent/systemkv"
+	"github.com/tbxark/apds/internal/pkg/database/db/systemkv"
 )
 
 const healthTimeout = 3 * time.Second
