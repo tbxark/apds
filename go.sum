@@ -56,8 +56,8 @@ github.com/go-sphere/httpx v0.1.0-rc.1 h1:C2uBpVpJIwiJnWNBK05ZnOolR546cSV37ULtOP
 github.com/go-sphere/httpx v0.1.0-rc.1/go.mod h1:Ax1OSjws2m1bP44KFObMzPrroThH+a/8N6ACU5a2rYg=
 github.com/go-sphere/httpx/stdx v0.1.0-rc.1 h1:e9hA9CY+oIf1UMxOq4oi8OBLbdYnkxzYHW3A1pXXU20=
 github.com/go-sphere/httpx/stdx v0.1.0-rc.1/go.mod h1:nlhQJaENO63CudIA51ltlI9p8D7DuO9B9oNMv3qM8iM=
-github.com/go-sphere/protent v0.1.0-rc.2 h1:tzVmVx7QU+EYZ5CcmA+DdbO6J7V/lF1NagM4Al9IYp8=
-github.com/go-sphere/protent v0.1.0-rc.2/go.mod h1:fA8IiYmlgkLm76sa3UJ8eT/BxTF4iY4SnpxMU3vvX/0=
+github.com/go-sphere/protent v0.1.0-rc.3 h1:rWVzBIFIYho8SemPmNMFw4PT3CVBOU4F0tw/VWwBaKg=
+github.com/go-sphere/protent v0.1.0-rc.3/go.mod h1:fA8IiYmlgkLm76sa3UJ8eT/BxTF4iY4SnpxMU3vvX/0=
 github.com/go-sphere/sphere v0.1.0-rc.1 h1:BsgUXAUuz6ukFtd4eXsVrFnLy9P1/pN3nCQaDs1lN60=
 github.com/go-sphere/sphere v0.1.0-rc.1/go.mod h1:baZ1h8vBikxAVFrok+38Q4XK2xBJMZaLqNWVarhdD7M=
 github.com/go-test/deep v1.0.3 h1:ZrJSEWsXzPOxaZnFteGEfooLba+ju3FYIbOrS+rQd68=

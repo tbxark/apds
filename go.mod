@@ -9,7 +9,7 @@ require (
 	github.com/go-sphere/errors v0.1.0-rc.1
 	github.com/go-sphere/httpx v0.1.0-rc.1
 	github.com/go-sphere/httpx/stdx v0.1.0-rc.1
-	github.com/go-sphere/protent v0.1.0-rc.2
+	github.com/go-sphere/protent v0.1.0-rc.3
 	github.com/go-sphere/sphere v0.1.0-rc.1
 	github.com/google/uuid v1.6.0
 	github.com/shogo82148/androidbinary v1.0.5
