@@ -70,7 +70,10 @@ func NewLifecycle(service *distsvc.Service, uc *biz.Usecase, files *fileserver.F
 		}
 		signer = access.NewSignerFromKey(key)
 	}
-	admin := newAdminAuth(conf.Admin, conf.PublicBaseURL)
+	admin, err := newAdminAuth(conf.Admin, conf.PublicBaseURL)
+	if err != nil {
+		return api.Lifecycle{}, err
+	}
 	conf.Admin.PasswordHash = ""
 	conf.Admin.GitHub.ClientSecret = ""
 	conf.SigningSecret = ""

@@ -41,7 +41,7 @@ type adminAuth struct {
 	github       *githubAuth
 }
 
-func newAdminAuth(conf config.AdminConfig, publicBaseURL string) adminAuth {
+func newAdminAuth(conf config.AdminConfig, publicBaseURL string) (adminAuth, error) {
 	auth := adminAuth{}
 	if conf.PasswordHash != "" {
 		fp := sha256.Sum256([]byte(conf.Username + "\x00" + conf.PasswordHash))
@@ -50,9 +50,13 @@ func newAdminAuth(conf config.AdminConfig, publicBaseURL string) adminAuth {
 		auth.passwordHash = hex.EncodeToString(fp[:])
 	}
 	if conf.GitHub.Enabled() {
-		auth.github = newGitHubAuth(conf.GitHub, publicBaseURL)
+		github, err := newGitHubAuth(conf.GitHub, publicBaseURL, http.DefaultTransport)
+		if err != nil {
+			return adminAuth{}, err
+		}
+		auth.github = github
 	}
-	return auth
+	return auth, nil
 }
 
 func (a adminAuth) accepts(adminHash string) bool {
@@ -108,7 +112,7 @@ func (a *App) mountAdmin(root httpx.Router) {
 	root.POST("/auth/login", limit(a.login))
 	if a.admin.github != nil {
 		root.GET("/auth/github/login", limit(a.githubLogin))
-		root.GET("/auth/github/callback", limit(a.githubCallback))
+		root.GET(oauthCallbackPath+"/github", limit(a.githubCallback))
 	}
 	root.GET("/auth/session", a.session)
 	root.POST("/auth/logout", a.logout)

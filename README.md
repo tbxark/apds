@@ -90,7 +90,7 @@ Copy the printed `$2a$12$...` value into `distribution.admin.password_hash`. A p
 
 You can sign in to the console with GitHub, with the administrator password, or both. The login page shows each method you configure.
 
-1. Create an OAuth app at <https://github.com/settings/developers>. Set its callback URL to `<public_base_url>/auth/github/callback`.
+1. Create an OAuth app at <https://github.com/settings/developers>. Set its callback URL to `<public_base_url>/auth/callback/github`. Earlier versions used `/auth/github/callback`; add the new URL to an existing app before you upgrade.
 2. Add the app and the GitHub usernames that may sign in:
 
    ```json
@@ -186,7 +186,7 @@ To deploy to a Linux host as a systemd user service:
 Serve the console and its API on the same HTTPS origin. Forward every path to APDS: the console (`/`, `/assets`) and the API and install routes (`/auth`, `/v1`, `/get`, `/p`, `/udid`, `/icons`, `/files`, `/uploads`, `/updates`, `/healthz`).
 
 - Allow request bodies up to the configured upload limit.
-- Omit query strings on `/get`, `/p`, `/icons`, `/files`, and `/auth/github/callback` in your access logs. APDS's own access log never records query strings.
+- Omit query strings on `/get`, `/p`, `/icons`, `/files`, and `/auth/callback/github` in your access logs. APDS's own access log never records query strings.
 - Preserve APDS's `Cache-Control` headers.
 - Sign iOS builds for the devices that will install them.
 

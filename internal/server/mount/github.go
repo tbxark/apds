@@ -1,68 +1,59 @@
 package mount
 
 import (
+	"bytes"
 	"context"
-	"crypto/rand"
 	"crypto/sha256"
-	"crypto/subtle"
 	"encoding/hex"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
 	"net/http"
-	"net/url"
+	"strconv"
 	"strings"
 	"time"
 
 	"github.com/go-sphere/httpx"
 	"github.com/go-sphere/sphere/log"
+	"github.com/go-sphere/sphere/server/auth/oauth"
 	biz "github.com/tbxark/apds/internal/biz/distribution"
 	"github.com/tbxark/apds/internal/config"
 )
 
 const (
-	githubStateCookie = "apds_oauth_state"
-	githubCookiePath  = "/auth/github"
-	githubStateTTL    = 10 * time.Minute
-	githubMaxBody     = 1 << 20
+	oauthSecretCookie = "apds_oauth"
+	oauthCookiePath   = "/auth" // covers the login and the callback route
+	oauthCallbackPath = "/auth/callback"
+	oauthTTL          = 10 * time.Minute
 
+	githubMaxBody        = 1 << 20
 	githubAttempts       = 3
 	githubAttemptTimeout = 6 * time.Second
 )
 
 // githubAuth signs in GitHub users through the OAuth web flow. Only the login
-// name and account ID are read; the access token is discarded as soon as it has been used.
+// name and account ID are used.
 type githubAuth struct {
-	clientID     string
-	clientSecret string
-	redirectURI  string
-	hashes       map[string]struct{} // identity hashes of allowed users
-	authorizeURL string
-	tokenURL     string
-	userURL      string
-	client       *http.Client
-	timeout      time.Duration // per attempt
+	oauth  *oauth.Client
+	hashes map[string]struct{} // identity hashes of allowed users
 }
 
-func newGitHubAuth(conf config.GitHubConfig, publicBaseURL string) *githubAuth {
-	g := &githubAuth{
-		clientID:     conf.ClientID,
-		clientSecret: conf.ClientSecret,
-		redirectURI:  strings.TrimRight(publicBaseURL, "/") + githubCookiePath + "/callback",
-		hashes:       make(map[string]struct{}, len(conf.AllowedUsers)),
-		authorizeURL: "https://github.com/login/oauth/authorize",
-		tokenURL:     "https://github.com/login/oauth/access_token",
-		userURL:      "https://api.github.com/user",
-		timeout:      githubAttemptTimeout,
-		client: &http.Client{CheckRedirect: func(*http.Request, []*http.Request) error {
-			return http.ErrUseLastResponse
-		}},
+func newGitHubAuth(conf config.GitHubConfig, publicBaseURL string, transport http.RoundTripper) (*githubAuth, error) {
+	client, err := oauth.New(strings.TrimRight(publicBaseURL, "/")+oauthCallbackPath,
+		oauth.NewGitHub(conf.ClientID, conf.ClientSecret, oauth.WithHTTPClient(&http.Client{
+			Transport: retryTransport{next: transport, timeout: githubAttemptTimeout},
+			CheckRedirect: func(*http.Request, []*http.Request) error {
+				return http.ErrUseLastResponse
+			},
+		})))
+	if err != nil {
+		return nil, fmt.Errorf("github sign-in: %w", err)
 	}
+	g := &githubAuth{oauth: client, hashes: make(map[string]struct{}, len(conf.AllowedUsers))}
 	for _, user := range conf.AllowedUsers {
 		g.hashes[githubIdentity(user)] = struct{}{}
 	}
-	return g
+	return g, nil
 }
 
 // githubIdentity is the value stored in a session for a GitHub user. GitHub
@@ -77,136 +68,80 @@ func (g *githubAuth) accepts(adminHash string) bool {
 	return ok
 }
 
-func (g *githubAuth) authorizeLocation(state string) string {
-	return g.authorizeURL + "?" + url.Values{
-		"client_id":    {g.clientID},
-		"redirect_uri": {g.redirectURI},
-		"state":        {state},
-		"allow_signup": {"false"},
-	}.Encode()
+// retryTransport repeats a request that fails at the network level on a fresh
+// connection, because the route to GitHub can stall. Any complete HTTP
+// response, including an error status, is final. Each attempt covers the body.
+type retryTransport struct {
+	next    http.RoundTripper
+	timeout time.Duration // per attempt
 }
 
-// githubUser is the part of a GitHub profile APDS reads.
-type githubUser struct {
-	Login string `json:"login"`
-	ID    int64  `json:"id"`
-}
-
-// login exchanges an authorization code for the GitHub user's profile.
-func (g *githubAuth) login(ctx context.Context, code string) (githubUser, error) {
-	var token struct {
-		AccessToken string `json:"access_token"`
-		Error       string `json:"error"`
-	}
-	form := url.Values{
-		"client_id":     {g.clientID},
-		"client_secret": {g.clientSecret},
-		"code":          {code},
-		"redirect_uri":  {g.redirectURI},
-	}
-	exchange := func(ctx context.Context) (*http.Request, error) {
-		req, err := http.NewRequestWithContext(ctx, http.MethodPost, g.tokenURL, strings.NewReader(form.Encode()))
-		if err != nil {
-			return nil, err
+func (t retryTransport) RoundTrip(req *http.Request) (*http.Response, error) {
+	for attempt := 1; ; attempt++ {
+		resp, err := t.try(req)
+		if err == nil || attempt == githubAttempts || req.Context().Err() != nil {
+			return resp, err
 		}
-		req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-		return req, nil
-	}
-	if err := g.do(ctx, exchange, &token); err != nil {
-		return githubUser{}, fmt.Errorf("exchange code: %w", err)
-	}
-	if token.AccessToken == "" {
-		return githubUser{}, fmt.Errorf("exchange code: rejected (%s)", token.Error)
-	}
-	var user githubUser
-	profile := func(ctx context.Context) (*http.Request, error) {
-		req, err := http.NewRequestWithContext(ctx, http.MethodGet, g.userURL, nil)
-		if err != nil {
-			return nil, err
-		}
-		req.Header.Set("Authorization", "Bearer "+token.AccessToken)
-		return req, nil
-	}
-	if err := g.do(ctx, profile, &user); err != nil {
-		return githubUser{}, fmt.Errorf("read user: %w", err)
-	}
-	if user.Login == "" || user.ID <= 0 {
-		return githubUser{}, errors.New("read user: empty login or account ID")
-	}
-	return user, nil
-}
-
-// do sends the request newReq builds. The route to GitHub can stall, so a
-// request that fails at the network level is retried on a fresh connection;
-// any HTTP response, including an error status, is final.
-func (g *githubAuth) do(ctx context.Context, newReq func(context.Context) (*http.Request, error), out any) error {
-	var err error
-	for range githubAttempts {
-		if err = g.try(ctx, newReq, out); !isNetworkError(err) || ctx.Err() != nil {
-			return err
+		if req.GetBody != nil {
+			body, err := req.GetBody()
+			if err != nil {
+				return nil, err
+			}
+			req = req.Clone(req.Context())
+			req.Body = body
 		}
 	}
-	return err
 }
 
-type networkError struct{ error }
-
-func isNetworkError(err error) bool {
-	_, ok := err.(networkError)
-	return ok
-}
-
-func (g *githubAuth) try(ctx context.Context, newReq func(context.Context) (*http.Request, error), out any) error {
-	ctx, cancel := context.WithTimeout(ctx, g.timeout)
+func (t retryTransport) try(req *http.Request) (*http.Response, error) {
+	ctx, cancel := context.WithTimeout(req.Context(), t.timeout)
 	defer cancel()
-	req, err := newReq(ctx)
+	resp, err := t.next.RoundTrip(req.WithContext(ctx))
 	if err != nil {
-		return err
-	}
-	req.Header.Set("Accept", "application/json")
-	req.Header.Set("User-Agent", "apds")
-	resp, err := g.client.Do(req)
-	if err != nil {
-		return networkError{err}
+		return nil, err
 	}
 	defer func() { _ = resp.Body.Close() }()
-	if resp.StatusCode != http.StatusOK {
-		return fmt.Errorf("HTTP %d", resp.StatusCode)
+	body, err := io.ReadAll(io.LimitReader(resp.Body, githubMaxBody))
+	if err != nil {
+		return nil, err
 	}
-	if err := json.NewDecoder(io.LimitReader(resp.Body, githubMaxBody)).Decode(out); err != nil {
-		return networkError{err}
-	}
-	return nil
+	resp.Body = io.NopCloser(bytes.NewReader(body))
+	return resp, nil
 }
 
 func (a *App) githubLogin(ctx httpx.Context) error {
 	noStore(ctx)
-	state := rand.Text()
-	ctx.SetCookie(a.cookie(ctx, githubStateCookie, state, githubCookiePath, int(githubStateTTL.Seconds())))
-	return ctx.Redirect(http.StatusFound, a.admin.github.authorizeLocation(state))
+	attempt, err := a.admin.github.oauth.Begin("github")
+	if err != nil {
+		return err
+	}
+	ctx.SetCookie(a.cookie(ctx, oauthSecretCookie, attempt.Secret, oauthCookiePath, int(oauthTTL.Seconds())))
+	return ctx.Redirect(http.StatusFound, attempt.URL+"&allow_signup=false")
 }
 
 func (a *App) githubCallback(ctx httpx.Context) error {
 	noStore(ctx)
-	expected, _ := ctx.Cookie(githubStateCookie)
-	ctx.SetCookie(a.cookie(ctx, githubStateCookie, "", githubCookiePath, -1))
-	state, code := ctx.Query("state"), ctx.Query("code")
-	if expected == "" || subtle.ConstantTimeCompare([]byte(expected), []byte(state)) != 1 || code == "" {
-		return loginFailed(ctx, "github_failed")
-	}
-	user, err := a.admin.github.login(ctx.Context(), code)
+	secret, _ := ctx.Cookie(oauthSecretCookie) // without it, Complete fails
+	ctx.SetCookie(a.cookie(ctx, oauthSecretCookie, "", oauthCookiePath, -1))
+	user, err := a.admin.github.oauth.Complete(ctx.Context(), "github", secret, oauth.Callback{
+		Code: ctx.Query("code"), State: ctx.Query("state"), Error: ctx.Query("error"),
+	})
 	if err != nil {
 		log.Warn("github sign-in failed: " + err.Error())
 		return loginFailed(ctx, "github_failed")
 	}
-	identity := githubIdentity(user.Login)
+	identity := githubIdentity(user.Username)
 	if !a.admin.github.accepts(identity) {
 		log.Warn("github sign-in rejected: user is not in distribution.admin.github.allowed_users")
 		return loginFailed(ctx, "github_forbidden")
 	}
-	if err := a.uc.PinGitHubAccount(ctx.Context(), user.Login, user.ID); errors.Is(err, biz.ErrForbidden) {
+	accountID, err := strconv.ParseInt(user.Subject, 10, 64)
+	if err != nil {
+		return err
+	}
+	if err := a.uc.PinGitHubAccount(ctx.Context(), user.Username, accountID); errors.Is(err, biz.ErrForbidden) {
 		log.Warn("github sign-in rejected: the login now belongs to a different GitHub account than the one that first signed in",
-			log.String("login", user.Login))
+			log.String("login", user.Username))
 		return loginFailed(ctx, "github_forbidden")
 	} else if err != nil {
 		return err

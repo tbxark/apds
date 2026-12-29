@@ -7,10 +7,10 @@ require (
 	buf.build/go/protovalidate v1.4.0
 	github.com/go-sphere/binding v0.1.0-rc.1
 	github.com/go-sphere/errors v0.1.0-rc.1
-	github.com/go-sphere/httpx v0.1.0-rc.1
-	github.com/go-sphere/httpx/stdx v0.1.0-rc.1
+	github.com/go-sphere/httpx v0.1.0-rc.2
 	github.com/go-sphere/protent v0.1.0-rc.3
-	github.com/go-sphere/sphere v0.1.0-rc.1
+	// A commit after rc.2, for server/auth/oauth. Move to the next tag once it is out.
+	github.com/go-sphere/sphere v0.1.0-rc.2.0.20261229032047-3321af60e791
 	github.com/google/uuid v1.6.0
 	github.com/shogo82148/androidbinary v1.0.5
 	github.com/smallstep/pkcs7 v0.3.0
@@ -34,8 +34,10 @@ require (
 	github.com/apparentlymart/go-textseg/v15 v15.0.0 // indirect
 	github.com/bmatcuk/doublestar v1.3.4 // indirect
 	github.com/cespare/xxhash/v2 v2.3.0 // indirect
+	github.com/coreos/go-oidc/v3 v3.22.0 // indirect
 	github.com/dgraph-io/ristretto/v2 v2.4.2 // indirect
 	github.com/dustin/go-humanize v1.1.0 // indirect
+	github.com/go-jose/go-jose/v4 v4.1.8 // indirect
 	github.com/go-openapi/inflect v0.19.0 // indirect
 	github.com/go-playground/form/v4 v4.5.1 // indirect
 	github.com/go-sphere/confstore v0.1.0-rc.1 // indirect
@@ -56,6 +58,7 @@ require (
 	go.yaml.in/yaml/v3 v3.0.6 // indirect
 	golang.org/x/exp v0.0.0-20260908205506-85c1c2202aba // indirect
 	golang.org/x/mod v0.43.0 // indirect
+	golang.org/x/oauth2 v0.38.0 // indirect
 	golang.org/x/sync v0.25.0 // indirect
 	golang.org/x/sys v0.50.0 // indirect
 	golang.org/x/text v0.44.0 // indirect
