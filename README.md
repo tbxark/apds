@@ -374,6 +374,14 @@ The repository is also a GitHub Action that installs the CLI and uploads a build
 
 It downloads the release binary for the tag it runs at, or the latest release for a branch, and builds the CLI with `go install` when no release binary exists.
 
+### Coding agents
+
+[`skills/apds`](skills/apds/SKILL.md) is a skill that teaches coding agents such as Claude Code and Codex to upload builds with the CLI: picking the right project token, spotting packages that devices will refuse, handling failures, and setting up CI. Install it into your app's repository:
+
+```sh
+npx skills add tbxark/apds --skill apds
+```
+
 ### Errors
 
 A failed API request, including an upload or `/updates`, returns its HTTP status with `{"success": false, "code": <code>, "message": "..."}`. Each code means one thing across the API, so scripts can branch on it:
